@@ -11,8 +11,8 @@
 
 namespace Adyen\Payment\Test\Unit\Helper;
 
+use Adyen\Payment\Helper\CachedConnectedTerminals;
 use Adyen\Payment\Helper\Config;
-use Adyen\Payment\Helper\ConnectedTerminals;
 use Adyen\Payment\Helper\MagentoPaymentDetails;
 use Adyen\Payment\Helper\PaymentMethods;
 use Adyen\Payment\Test\Unit\AbstractAdyenTestCase;
@@ -194,7 +194,7 @@ class MagentoPaymentDetailsTest extends AbstractAdyenTestCase
             'getExtensionAttributes' => $extensionAttributesMock
         ]);
 
-        $connectedTerminalsMock = $this->createConfiguredMock(ConnectedTerminals::class, [
+        $connectedTerminalsMock = $this->createConfiguredMock(CachedConnectedTerminals::class, [
             'getConnectedTerminals' => self::CONNECTED_TERMINALS
         ]);
 
@@ -243,7 +243,7 @@ class MagentoPaymentDetailsTest extends AbstractAdyenTestCase
             'getAdyenPosCloudConfigData' => false
         ]);
 
-        $connectedTerminalsMock = $this->createMock(ConnectedTerminals::class);
+        $connectedTerminalsMock = $this->createMock(CachedConnectedTerminals::class);
         $connectedTerminalsMock->expects($this->never())
             ->method('getConnectedTerminals');
 
@@ -278,7 +278,7 @@ class MagentoPaymentDetailsTest extends AbstractAdyenTestCase
         }
 
         if (is_null($connectedTerminalsMock)) {
-            $connectedTerminalsMock = $this->createMock(ConnectedTerminals::class);
+            $connectedTerminalsMock = $this->createMock(CachedConnectedTerminals::class);
         }
 
         if (is_null($paymentMethodsMock)) {

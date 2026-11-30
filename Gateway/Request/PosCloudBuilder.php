@@ -12,8 +12,8 @@
 
 namespace Adyen\Payment\Gateway\Request;
 
+use Adyen\Payment\Helper\CachedConnectedTerminals;
 use Adyen\Payment\Helper\ChargedCurrency;
-use Adyen\Payment\Helper\ConnectedTerminals;
 use Adyen\Payment\Helper\PaymentMethods;
 use Adyen\Payment\Helper\PointOfSale;
 use Magento\Framework\Exception\LocalizedException;
@@ -28,12 +28,12 @@ class PosCloudBuilder implements BuilderInterface
 
     private ChargedCurrency $chargedCurrency;
     private PointOfSale $pointOfSale;
-    private ConnectedTerminals $connectedTerminals;
+    private CachedConnectedTerminals $connectedTerminals;
 
     public function __construct(
         ChargedCurrency $chargedCurrency,
         PointOfSale $pointOfSale,
-        ConnectedTerminals $connectedTerminals
+        CachedConnectedTerminals $connectedTerminals
     ) {
         $this->chargedCurrency = $chargedCurrency;
         $this->pointOfSale = $pointOfSale;

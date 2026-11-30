@@ -12,8 +12,8 @@
 namespace Adyen\Payment\Test\Gateway\Request;
 
 use Adyen\Payment\Gateway\Request\PosCloudBuilder;
+use Adyen\Payment\Helper\CachedConnectedTerminals;
 use Adyen\Payment\Helper\ChargedCurrency;
-use Adyen\Payment\Helper\ConnectedTerminals;
 use Adyen\Payment\Helper\PointOfSale;
 use Adyen\Payment\Model\AdyenAmountCurrency;
 use Adyen\Payment\Test\Unit\AbstractAdyenTestCase;
@@ -53,7 +53,7 @@ class PosCloudBuilderTest extends AbstractAdyenTestCase
             )
             ->willReturn($expectedBody);
 
-        $connectedTerminalsMock = $this->createMock(ConnectedTerminals::class);
+        $connectedTerminalsMock = $this->createMock(CachedConnectedTerminals::class);
         $connectedTerminalsMock->expects($this->once())
             ->method('getConnectedTerminals')
             ->with(self::STORE_ID)
@@ -108,7 +108,7 @@ class PosCloudBuilderTest extends AbstractAdyenTestCase
         $pointOfSaleMock = $this->createMock(PointOfSale::class);
         $pointOfSaleMock->expects($this->never())->method('addSaleToAcquirerData');
 
-        $connectedTerminalsMock = $this->createMock(ConnectedTerminals::class);
+        $connectedTerminalsMock = $this->createMock(CachedConnectedTerminals::class);
         $connectedTerminalsMock->expects($this->once())
             ->method('getConnectedTerminals')
             ->with(self::STORE_ID)
