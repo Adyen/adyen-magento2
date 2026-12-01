@@ -13,9 +13,11 @@ use Magento\Framework\Exception\NoSuchEntityException;
 use Magento\Store\Api\Data\StoreInterface;
 use Magento\Store\Api\Data\WebsiteInterface;
 use Magento\Store\Model\StoreManagerInterface;
+use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\MockObject\MockObject;
 use Symfony\Component\Console\Tester\CommandTester;
 
+#[AllowMockObjectsWithoutExpectations]
 class EnablePaymentMethodsCommandTest extends AbstractAdyenTestCase
 {
     /**
@@ -44,11 +46,11 @@ class EnablePaymentMethodsCommandTest extends AbstractAdyenTestCase
     private CommandTester $commandTester;
 
     /**
-     * Merchant accounts saved in the configuration, keyed by "scope:scopeId".
+     * Scopes where "Payment methods enabled" is set, keyed by "scope:scopeId".
      *
      * @var array
      */
-    private array $merchantAccounts = [];
+    private array $activeFlags = [];
 
     protected function setUp(): void
     {
@@ -58,9 +60,10 @@ class EnablePaymentMethodsCommandTest extends AbstractAdyenTestCase
 
         $this->configHelperMock = $this->createMock(Config::class);
         $this->scopeConfigMock = $this->createMock(ScopeConfigInterface::class);
-        $this->scopeConfigMock->method('getValue')->willReturnCallback(
-            fn (string $path, string $scope, $scopeId = null) => $this->merchantAccounts[$scope . ':' . (int) $scopeId]
-                ?? null
+        $this->scopeConfigMock->method('isSetFlag')->willReturnCallback(
+            fn (string $path, string $scope, $scopeId = null) =>
+                $path === EnablePaymentMethodsCommand::PAYMENT_METHODS_ACTIVE_PATH
+                && ($this->activeFlags[$scope . ':' . (int) $scopeId] ?? false)
         );
 
         $this->storeManagerMock = $this->createMock(StoreManagerInterface::class);
@@ -84,9 +87,9 @@ class EnablePaymentMethodsCommandTest extends AbstractAdyenTestCase
         $this->commandTester = new CommandTester($command);
     }
 
-    public function testEnablesGloballyWhenMerchantAccountIsSetInDefaultScope(): void
+    public function testEnablesGloballyWhenPaymentMethodsAreActiveInDefaultScope(): void
     {
-        $this->merchantAccounts['default:0'] = 'MerchantAccount';
+        $this->activeFlags['default:0'] = true;
 
         $this->paymentMethodsMock->expects($this->once())
             ->method('togglePaymentMethodsActivation')
@@ -103,10 +106,10 @@ class EnablePaymentMethodsCommandTest extends AbstractAdyenTestCase
         );
     }
 
-    public function testEnablesOnlyWebsitesAndStoreViewsWithTheirOwnMerchantAccount(): void
+    public function testEnablesOnlyWebsitesAndStoreViewsWherePaymentMethodsAreActive(): void
     {
-        $this->merchantAccounts['websites:2'] = 'SecondWebsiteAccount';
-        $this->merchantAccounts['stores:3'] = 'ThirdStoreAccount';
+        $this->activeFlags['websites:2'] = true;
+        $this->activeFlags['stores:3'] = true;
 
         $toggledScopes = [];
         $this->paymentMethodsMock->method('togglePaymentMethodsActivation')->willReturnCallback(
@@ -122,13 +125,17 @@ class EnablePaymentMethodsCommandTest extends AbstractAdyenTestCase
         $this->assertSame([[true, 'websites', 2], [true, 'stores', 3]], $toggledScopes);
     }
 
-    public function testChangesNothingWhenNoMerchantAccountIsConfigured(): void
+    public function testEnablesGloballyWhenPaymentMethodsAreNotActiveInAnyScope(): void
     {
-        $this->paymentMethodsMock->expects($this->never())->method('togglePaymentMethodsActivation');
-        $this->configHelperMock->expects($this->never())->method('setConfigData');
+        $this->paymentMethodsMock->expects($this->once())
+            ->method('togglePaymentMethodsActivation')
+            ->with(true, 'default', 0)
+            ->willReturn(['adyen_cc']);
+        $this->configHelperMock->expects($this->once())
+            ->method('setConfigData')
+            ->with('1', Config::XML_PAYMENT_METHODS_ACTIVE, Config::XML_ADYEN_ABSTRACT_PREFIX, 'default', 0);
 
         $this->assertEquals(Cli::RETURN_SUCCESS, $this->commandTester->execute([]));
-        $this->assertStringContainsString('No merchant account is configured', $this->commandTester->getDisplay());
     }
 
     public function testEnablesTheGivenWebsite(): void

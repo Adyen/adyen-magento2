@@ -22,7 +22,7 @@ class EnablePaymentMethodsCommand extends Command
     public const OPTION_SCOPE_CODE = 'scope-code';
     public const OPTION_DISABLE = 'disable';
 
-    public const MERCHANT_ACCOUNT_PATH = 'payment/adyen_abstract/merchant_account';
+    public const PAYMENT_METHODS_ACTIVE_PATH = 'payment/adyen_abstract/payment_methods_active';
 
     public const SCOPES = [
         ScopeConfigInterface::SCOPE_TYPE_DEFAULT,
@@ -76,8 +76,9 @@ class EnablePaymentMethodsCommand extends Command
     {
         $this->setName('adyen:enablepaymentmethods:run');
         $this->setDescription(
-            'Enables the Adyen payment methods. Without --scope, only where a merchant account is configured: ' .
-            'globally when it is set in the default scope, otherwise on each website or store view that has its own.'
+            'Enables the Adyen payment methods. Without --scope, where "Payment methods enabled" ' .
+            '(payment/adyen_abstract/payment_methods_active) is set: globally when it is set in the default scope, ' .
+            'otherwise on each website or store view that has it; globally when it is not set in any scope.'
         );
         $this->addOption(
             self::OPTION_SCOPE,
@@ -121,15 +122,6 @@ class EnablePaymentMethodsCommand extends Command
             return Cli::RETURN_FAILURE;
         }
 
-        if (empty($scopes)) {
-            $output->writeln(
-                'No merchant account is configured in any scope, no payment methods were changed. ' .
-                'Use --scope to choose the scope explicitly.'
-            );
-
-            return Cli::RETURN_SUCCESS;
-        }
-
         $output->writeln("Starting $action payment methods.");
         /** @var PaymentMethods $paymentMethods */
         $paymentMethods = $this->paymentMethodsFactory->create();
@@ -170,15 +162,16 @@ class EnablePaymentMethodsCommand extends Command
             return [$this->resolveScope((string) $scope, (string) $input->getOption(self::OPTION_SCOPE_CODE))];
         }
 
-        if ($this->hasMerchantAccount(ScopeConfigInterface::SCOPE_TYPE_DEFAULT)) {
-            return [[ScopeConfigInterface::SCOPE_TYPE_DEFAULT, 0, 'default scope']];
+        $defaultScope = [ScopeConfigInterface::SCOPE_TYPE_DEFAULT, 0, 'default scope'];
+        if ($this->isPaymentMethodsActive(ScopeConfigInterface::SCOPE_TYPE_DEFAULT)) {
+            return [$defaultScope];
         }
 
         $scopes = [];
         $stores = $this->storeManager->getStores();
         foreach ($this->storeManager->getWebsites() as $website) {
             $websiteId = (int) $website->getId();
-            if ($this->hasMerchantAccount(ScopeInterface::SCOPE_WEBSITES, $websiteId)) {
+            if ($this->isPaymentMethodsActive(ScopeInterface::SCOPE_WEBSITES, $websiteId)) {
                 $scopes[] = [ScopeInterface::SCOPE_WEBSITES, $websiteId, 'website ' . $website->getCode()];
                 continue;
             }
@@ -186,14 +179,15 @@ class EnablePaymentMethodsCommand extends Command
             foreach ($stores as $store) {
                 $storeId = (int) $store->getId();
                 if ((int) $store->getWebsiteId() === $websiteId
-                    && $this->hasMerchantAccount(ScopeInterface::SCOPE_STORES, $storeId)
+                    && $this->isPaymentMethodsActive(ScopeInterface::SCOPE_STORES, $storeId)
                 ) {
                     $scopes[] = [ScopeInterface::SCOPE_STORES, $storeId, 'store view ' . $store->getCode()];
                 }
             }
         }
 
-        return $scopes;
+        // Not set in any scope: keep the previous behaviour of enabling the payment methods globally.
+        return $scopes ?: [$defaultScope];
     }
 
     /**
@@ -236,14 +230,14 @@ class EnablePaymentMethodsCommand extends Command
     }
 
     /**
-     * Checks whether a merchant account is configured in the given scope, including inherited values.
+     * Checks whether "Payment methods enabled" is set in the given scope, including inherited values.
      *
      * @param string $scope
      * @param int|null $scopeId
      * @return bool
      */
-    private function hasMerchantAccount(string $scope, ?int $scopeId = null): bool
+    private function isPaymentMethodsActive(string $scope, ?int $scopeId = null): bool
     {
-        return !empty($this->scopeConfig->getValue(self::MERCHANT_ACCOUNT_PATH, $scope, $scopeId));
+        return $this->scopeConfig->isSetFlag(self::PAYMENT_METHODS_ACTIVE_PATH, $scope, $scopeId);
     }
 }
