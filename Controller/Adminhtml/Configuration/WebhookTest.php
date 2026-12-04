@@ -24,6 +24,8 @@ use Magento\Store\Model\StoreManager;
 
 class WebhookTest extends Action
 {
+    public const ADMIN_RESOURCE = 'Magento_Payment::payment';
+
     /**
      * @var ManagementHelper
      */

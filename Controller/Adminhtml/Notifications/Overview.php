@@ -17,6 +17,8 @@ use Magento\Framework\View\Result\Page;
 
 class Overview extends Action
 {
+    public const ADMIN_RESOURCE = 'Adyen_Payment::notifications_overview';
+
     /**
      * Load the page defined in corresponding layout XML
      *

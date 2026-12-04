@@ -18,6 +18,8 @@ use Adyen\Payment\Helper\SupportFormHelper;
 
 class OrderProcessingForm extends Action
 {
+    public const ADMIN_RESOURCE = 'Adyen_Payment::support';
+
     const ORDER_PROCESSING = 'order_processing_email_template';
     /**
      * @var SupportFormHelper
