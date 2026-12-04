@@ -22,6 +22,8 @@ use Magento\Framework\Message\ManagerInterface;
 
 class WebhookReprocess extends Action
 {
+    public const ADMIN_RESOURCE = 'Adyen_Payment::notifications_overview';
+
     /**
      * @var ManagerInterface
      */
