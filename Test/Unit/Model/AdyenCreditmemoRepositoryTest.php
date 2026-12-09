@@ -239,6 +239,18 @@ class AdyenCreditmemoRepositoryTest extends AbstractAdyenTestCase
                 'isExpectedType' => true,
                 'creditmemoId' => "",
                 'isResultValid' => false
+            ],
+            [
+                'eventCode' => 'REFUND_FAILED',
+                'isExpectedType' => true,
+                'creditmemoId' => "1",
+                'isResultValid' => true
+            ],
+            [
+                'eventCode' => 'REFUND_FAILED',
+                'isExpectedType' => true,
+                'creditmemoId' => "",
+                'isResultValid' => false
             ]
         ];
     }

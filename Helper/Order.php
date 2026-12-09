@@ -430,6 +430,8 @@ class Order extends AbstractHelper
 
     public function addRefundFailedNotice(MagentoOrder $order, Notification $notification): Notification
     {
+        $linkedAdyenCreditmemo = $this->adyenCreditmemoRepository->getByRefundWebhook($notification);
+
         $description = __(
             "Reason: %1 | PSPReference: %2 | You can go to Adyen Customer Area
                 and trigger this refund manually or contact our support.",
@@ -446,8 +448,6 @@ class Order extends AbstractHelper
         $order->addStatusHistoryComment(__(
             sprintf('Refund has failed. Unable to change back status of the order.<br /> %s', $description)
         ), $order->getStatus());
-
-        $linkedAdyenCreditmemo = $this->adyenCreditmemoRepository->getByRefundWebhook($notification);
 
         if (isset($linkedAdyenCreditmemo)) {
             $this->adyenCreditmemoHelper->updateAdyenCreditmemosStatus(
