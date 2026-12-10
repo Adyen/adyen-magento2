@@ -73,6 +73,7 @@ class PaymentMethods extends AbstractHelper
     const CONFIG_FIELD_REQUIRES_LINE_ITEMS = 'requires_line_items';
     const CONFIG_FIELD_IS_OPEN_INVOICE = 'is_open_invoice';
     const CONFIG_FIELD_REFUND_REQUIRES_CAPTURE_PSPREFERENCE = 'refund_requires_capture_pspreference';
+    const CONFIG_FIELD_SUPPORTED_RECURRING_PROCESSING_MODELS = 'supported_recurring_processing_models';
     const VALID_CHANNELS = ["iOS", "Android", "Web"];
 
     /*
@@ -723,6 +724,21 @@ class PaymentMethods extends AbstractHelper
     }
 
     /**
+     * @param MethodInterface $paymentMethodInstance
+     * @return string[]
+     */
+    public function getSupportedRecurringProcessingModels(MethodInterface $paymentMethodInstance): array
+    {
+        $configuredModels = explode(
+            ',',
+            (string) $paymentMethodInstance->getConfigData(self::CONFIG_FIELD_SUPPORTED_RECURRING_PROCESSING_MODELS)
+        );
+        $supportedModels = array_intersect(Vault::getRecurringTypes(), array_map('trim', $configuredModels));
+
+        return empty($supportedModels) ? Vault::getRecurringTypes() : array_values($supportedModels);
+    }
+
+    /**
      * @param Payment $payment
      * @param string $method
      * @return bool
@@ -777,11 +793,16 @@ class PaymentMethods extends AbstractHelper
      *
      * @param Order $order Order object
      * @param string $notificationPaymentMethod `paymentMethod` provided on the webhook of the given order
+     * @param bool $requireFraudManualReview Whether the payment requires manual review by case management
      * @return bool
      */
-    public function isAutoCapture(Order $order, string $notificationPaymentMethod): bool
-    {
+    public function isAutoCapture(
+        Order $order,
+        string $notificationPaymentMethod,
+        bool $requireFraudManualReview = false
+    ): bool {
         $isAutoCapture = true;
+        $isCaptureDelayed = false;
 
         /*
          * First, validate the incoming tx_variant supports manual capture on the tx_variant level.
@@ -834,13 +855,21 @@ class PaymentMethods extends AbstractHelper
                     }
                 }
             }
+
+            // Case management capture delay holds the capture until the manual review is accepted
+            if ($isAutoCapture && $requireFraudManualReview &&
+                $this->configHelper->isCaseManagementCaptureDelayEnabled($order->getStoreId())) {
+                $isAutoCapture = false;
+                $isCaptureDelayed = true;
+            }
         }
 
         $this->adyenLogger->addAdyenNotification(
             sprintf(
-                'Capture mode of the webhook payment method %s is resolved as %s.',
+                'Capture mode of the webhook payment method %s is resolved as %s%s.',
                 $notificationPaymentMethod,
-                $isAutoCapture ? 'auto capture' : 'manual capture'
+                $isAutoCapture ? 'auto capture' : 'manual capture',
+                $isCaptureDelayed ? ' since case management capture delay is enforced for manual review' : ''
             ),
             [
                 'merchantReference' => $order->getIncrementId(),
