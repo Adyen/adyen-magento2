@@ -22,6 +22,8 @@ use Magento\Framework\Exception\NoSuchEntityException;
 
 class MerchantAccounts extends Action
 {
+    public const ADMIN_RESOURCE = 'Magento_Payment::payment';
+
     /**
      * @var ManagementHelper
      */

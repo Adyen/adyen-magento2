@@ -18,6 +18,8 @@ use Adyen\Payment\Helper\SupportFormHelper;
 
 class ConfigurationSettingsForm extends Action
 {
+    public const ADMIN_RESOURCE = 'Adyen_Payment::support';
+
     const CONFIGURATION_SETTINGS_EMAIL_TEMPLATE = 'configuration_settings_email_template';
 
     /**
