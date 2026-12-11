@@ -11,6 +11,7 @@
 
 namespace Adyen\Payment\Test\Unit\Helper;
 
+use Adyen\AdyenException;
 use Adyen\Payment\Api\Data\NotificationInterface;
 use Adyen\Payment\Api\Repository\AdyenCreditmemoRepositoryInterface;
 use Adyen\Payment\Helper\AdyenOrderPayment;
@@ -518,6 +519,47 @@ class OrderTest extends AbstractAdyenTestCase
 
         $result = $orderHelper->addRefundFailedNotice($orderMock, $notification);
         $this->assertInstanceOf(NotificationInterface::class, $result);
+    }
+
+    public function testRefundFailedNoticeIsNotAddedIfCreditmemoLookupFails()
+    {
+        $notification = $this->createMock(Notification::class);
+
+        $adyenCreditmemoRepositoryMock = $this->createMock(AdyenCreditmemoRepositoryInterface::class);
+        $adyenCreditmemoRepositoryMock->expects($this->once())
+            ->method('getByRefundWebhook')
+            ->with($notification)
+            ->willThrowException(new AdyenException('Lookup failed'));
+
+        $notifierPool = $this->createMock(NotifierPool::class);
+        $notifierPool->expects($this->never())->method('addNotice');
+
+        $orderMock = $this->createMock(MagentoOrder::class);
+        $orderMock->expects($this->never())->method('addStatusHistoryComment');
+
+        $orderHelper = $this->createOrderHelper(
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            $notifierPool,
+            null,
+            null,
+            null,
+            $adyenCreditmemoRepositoryMock
+        );
+
+        $this->expectException(AdyenException::class);
+
+        $orderHelper->addRefundFailedNotice($orderMock, $notification);
     }
 
     public function testUpdatePaymentDetailsWithOrderInitiallyInStatePaymentReview()
