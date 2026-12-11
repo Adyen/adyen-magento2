@@ -18,7 +18,7 @@ magento:
 # Plugin install
 install:
 	composer config --json repositories.local '{"type": "path", "url": "/data/extensions/workdir", "options": { "symlink": false } }'
-	composer require "adyen/module-payment:*"
+	composer require "adyen/module-payment:$$(php -r 'echo json_decode(file_get_contents("/data/extensions/workdir/composer.json"))->version;')"
 	bin/magento module:enable Adyen_Payment
 	bin/magento setup:upgrade
 	bin/magento setup:di:compile
