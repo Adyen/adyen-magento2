@@ -25,13 +25,13 @@ class MagentoPaymentDetails
     /**
      * @param Config $configHelper
      * @param CartRepositoryInterface $cartRepository
-     * @param ConnectedTerminals $connectedTerminalsHelper
+     * @param CachedConnectedTerminals $connectedTerminalsHelper
      * @param PaymentMethods $adyenPaymentMethodsHelper
      */
     public function __construct(
         protected readonly Config $configHelper,
         protected readonly CartRepositoryInterface $cartRepository,
-        protected readonly ConnectedTerminals $connectedTerminalsHelper,
+        protected readonly CachedConnectedTerminals $connectedTerminalsHelper,
         protected readonly PaymentMethods $adyenPaymentMethodsHelper
     ) { }
 
