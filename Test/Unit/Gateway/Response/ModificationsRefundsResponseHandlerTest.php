@@ -2,6 +2,7 @@
 
 namespace Test\Unit\Gateway\Response;
 
+use Adyen\Payment\Api\Data\CreditmemoInterface;
 use Adyen\Payment\Gateway\Response\ModificationsRefundsResponseHandler;
 use Adyen\Payment\Helper\Creditmemo;
 use Adyen\Payment\Helper\Data;
@@ -65,24 +66,40 @@ class ModificationsRefundsResponseHandlerTest extends AbstractAdyenTestCase
             [
                 'status' => 'received',
                 'pspReference' => 'XYZ123456',
-                'original_reference' => 'XYZ123456',
+                'original_reference' => 'PAYMENT_A',
                 'refund_amount' => 1000,
                 'refund_currency' => 'EUR',
             ],
             [
                 'status' => 'received',
                 'pspReference' => 'ABC123456',
-                'original_reference' => 'ABC123456',
+                'original_reference' => 'PAYMENT_B',
                 'refund_amount' => 5000,
                 'refund_currency' => 'EUR',
             ]
         ];
 
-        $this->adyenHelperMock->expects($this->exactly(2))->method('originalAmount')->willReturn(10.00);
+        $this->adyenHelperMock->expects($this->exactly(2))
+            ->method('originalAmount')
+            ->willReturnMap([[1000, 'EUR', 10.00], [5000, 'EUR', 50.00]]);
 
-        $this->creditmemoHelperMock->expects($this->exactly(2))->method('createAdyenCreditMemo');
+        $refunds = [];
+        $memo = $this->createStub(CreditmemoInterface::class);
+        $this->creditmemoHelperMock->expects($this->exactly(2))
+            ->method('createAdyenCreditMemo')
+            ->willReturnCallback(
+                function ($payment, $refundReference, $originalReference, $amount) use (&$refunds, $memo) {
+                    $refunds[$refundReference] = [$payment, $originalReference, $amount];
+                    return $memo;
+                }
+            );
         $this->adyenLoggerMock->expects($this->atLeast(1))->method('addAdyenInfoLog');
 
         $this->modificationsRefundsResponseHandler->handle($handlingSubject, $responseCollection);
+
+        $this->assertArrayHasKey('XYZ123456', $refunds);
+        $this->assertSame([$paymentMock, 'PAYMENT_A', 10.00], $refunds['XYZ123456']);
+        $this->assertArrayHasKey('ABC123456', $refunds);
+        $this->assertSame([$paymentMock, 'PAYMENT_B', 50.00], $refunds['ABC123456']);
     }
 }
