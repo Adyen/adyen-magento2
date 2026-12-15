@@ -97,7 +97,9 @@ class ModificationsRefundsResponseHandlerTest extends AbstractAdyenTestCase
 
         $this->modificationsRefundsResponseHandler->handle($handlingSubject, $responseCollection);
 
+        $this->assertArrayHasKey('XYZ123456', $refunds);
         $this->assertSame([$paymentMock, 'PAYMENT_A', 10.00], $refunds['XYZ123456']);
+        $this->assertArrayHasKey('ABC123456', $refunds);
         $this->assertSame([$paymentMock, 'PAYMENT_B', 50.00], $refunds['ABC123456']);
     }
 }
