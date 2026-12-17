@@ -371,6 +371,7 @@ class PaymentResponseHandlerTest extends AbstractAdyenTestCase
     {
         return [
             ['paymentMethodCode' => 'alipay_hk', 'expectedResult' => false],
+            ['paymentMethodCode' => 'twint', 'expectedResult' => false],
             ['paymentMethodCode' => 'multibanco', 'expectedResult' => true]
         ];
     }
