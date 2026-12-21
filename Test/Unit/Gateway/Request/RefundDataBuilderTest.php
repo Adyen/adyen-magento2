@@ -82,6 +82,9 @@ class RefundDataBuilderTest extends AbstractAdyenTestCase
 
     public static function dataProviderForRefundDataBuilder(): array
     {
+        $giftCard = ['amount' => 20.00, 'totalRefunded' => 0.0, 'pspreference' => 'gift-payment'];
+        $card = ['amount' => 25.80, 'totalRefunded' => 0.0, 'pspreference' => 'card-payment'];
+
         return [
             [
                 'paymentMethod' => 'adyen_cc',
@@ -183,7 +186,26 @@ class RefundDataBuilderTest extends AbstractAdyenTestCase
                     ]
                 ],
                 'refundStrategy' => '3'
-            ]
+            ],
+            'split refund across gift card and card' => [
+                'paymentMethod' => 'adyen_cc',
+                'orderPaymentCollectionData' => [$giftCard, $card],
+                'refundStrategy' => RefundDataBuilder::REFUND_STRATEGY_ASCENDING_ORDER,
+                'creditMemoAmount' => 25.00,
+                'orderAmount' => 45.80,
+                'expectedRefunds' => [
+                    ['gift-payment', 'EUR', 2000],
+                    ['card-payment', 'EUR', 500],
+                ],
+            ],
+            'remaining amount skips fully refunded gift card' => [
+                'paymentMethod' => 'adyen_cc',
+                'orderPaymentCollectionData' => [array_replace($giftCard, ['totalRefunded' => 20.00]), $card],
+                'refundStrategy' => RefundDataBuilder::REFUND_STRATEGY_ASCENDING_ORDER,
+                'creditMemoAmount' => 5.00,
+                'orderAmount' => 45.80,
+                'expectedRefunds' => [['card-payment', 'EUR', 500]],
+            ],
         ];
     }
 
@@ -192,6 +214,9 @@ class RefundDataBuilderTest extends AbstractAdyenTestCase
      * @param string $paymentMethod
      * @param array $orderPaymentCollectionData
      * @param string|null $refundStrategy
+     * @param float $creditMemoAmount
+     * @param float $orderAmount
+     * @param array|null $expectedRefunds
      * @return void
      * @throws LocalizedException
      */
@@ -199,7 +224,10 @@ class RefundDataBuilderTest extends AbstractAdyenTestCase
     public function testBuild(
         string $paymentMethod,
         array $orderPaymentCollectionData,
-        ?string $refundStrategy = null
+        ?string $refundStrategy = null,
+        float $creditMemoAmount = 150.00,
+        float $orderAmount = 200.00,
+        ?array $expectedRefunds = null
     ) {
         $storeId = 1;
         $paymentId = 10;
@@ -207,8 +235,6 @@ class RefundDataBuilderTest extends AbstractAdyenTestCase
         $pspreference = 'XYZ123456789';
         $merchantAccount = 'mock_merchant_account';
         $creditMemoCurrency = 'EUR';
-        $creditMemoAmount = 150.00;
-        $orderAmount = 200.00;
 
         $this->configHelperMock->method('getAdyenAbstractConfigData')
             ->with('partial_payments_refund_strategy', $storeId)
@@ -308,7 +334,15 @@ class RefundDataBuilderTest extends AbstractAdyenTestCase
         $this->assertArrayHasKey('clientConfig', $result);
         $this->assertEquals($storeId, $result['clientConfig']['storeId']);
         $this->assertArrayHasKey('body', $result);
-        $this->assertEquals(count($orderPaymentCollectionData), count($result['body']));
+        if ($expectedRefunds !== null) {
+            $this->assertSame($expectedRefunds, array_map(static fn (array $request) => [
+                $request['paymentPspReference'],
+                $request['amount']['currency'],
+                $request['amount']['value'],
+            ], $result['body']));
+        } else {
+            $this->assertCount(count($orderPaymentCollectionData), $result['body']);
+        }
         $this->assertArrayHasKey('merchantAccount', $result['body'][0]);
         $this->assertArrayHasKey('amount', $result['body'][0]);
         $this->assertArrayHasKey('reference', $result['body'][0]);
