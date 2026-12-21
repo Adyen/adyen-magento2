@@ -12,8 +12,8 @@
 
 namespace Adyen\Payment\Block\Form;
 
+use Adyen\Payment\Helper\CachedConnectedTerminals;
 use Adyen\Payment\Helper\Config;
-use Adyen\Payment\Helper\ConnectedTerminals;
 use Adyen\Payment\Helper\Data;
 use Adyen\Payment\Helper\PointOfSale;
 use Magento\Backend\Model\Session\Quote;
@@ -29,7 +29,7 @@ class PosCloud extends Form
     protected $_template = 'Adyen_Payment::form/pos_cloud.phtml';
 
     /**
-     * @var ConnectedTerminals
+     * @var CachedConnectedTerminals
      */
     protected $connectedTerminalsHelper;
 
@@ -60,7 +60,7 @@ class PosCloud extends Form
 
     /**
      * @param Template\Context $context
-     * @param ConnectedTerminals $connectedTerminalsHelper
+     * @param CachedConnectedTerminals $connectedTerminalsHelper
      * @param SerializerInterface $serializer
      * @param Data $adyenHelper
      * @param Quote $backendSession
@@ -70,7 +70,7 @@ class PosCloud extends Form
      */
     public function __construct(
         Template\Context $context,
-        ConnectedTerminals $connectedTerminalsHelper,
+        CachedConnectedTerminals $connectedTerminalsHelper,
         SerializerInterface $serializer,
         Data $adyenHelper,
         Quote $backendSession,
@@ -95,7 +95,9 @@ class PosCloud extends Form
      */
     public function getConnectedTerminals()
     {
-        $connectedTerminals = $this->connectedTerminalsHelper->getConnectedTerminals();
+        $connectedTerminals = $this->connectedTerminalsHelper->getConnectedTerminals(
+            (int) $this->backendSession->getStoreId()
+        );
 
         if (!empty($connectedTerminals['uniqueTerminalIds'])) {
             return $connectedTerminals['uniqueTerminalIds'];

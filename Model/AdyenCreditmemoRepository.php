@@ -106,6 +106,7 @@ class AdyenCreditmemoRepository implements AdyenCreditmemoRepositoryInterface
         $allowedEventCodes = [
             EventCodes::REFUND,
             EventCodes::CANCEL_OR_REFUND,
+            Notification::REFUND_FAILED,
             EventCodes::CHARGEBACK,
             EventCodes::SECOND_CHARGEBACK,
             EventCodes::NOTIFICATION_OF_CHARGEBACK,

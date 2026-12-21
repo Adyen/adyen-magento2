@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Adyen\Payment\Test\Unit\Model\Ui;
 
+use Adyen\Payment\Helper\CachedConnectedTerminals;
 use Adyen\Payment\Helper\Config;
-use Adyen\Payment\Helper\ConnectedTerminals;
 use Adyen\Payment\Helper\PaymentMethods;
 use Adyen\Payment\Model\Ui\AdyenVirtualQuoteConfigProvider;
 use Adyen\Payment\Test\Unit\AbstractAdyenTestCase;
@@ -45,7 +45,7 @@ class AdyenVirtualQuoteConfigProviderTest extends AbstractAdyenTestCase
         $this->storeManagerMock = $this->createMock(StoreManagerInterface::class);
         $this->configHelperMock = $this->createMock(Config::class);
         $this->sessionMock = $this->createMock(Session::class);
-        $this->connectedTerminalsHelperMock = $this->createMock(ConnectedTerminals::class);
+        $this->connectedTerminalsHelperMock = $this->createMock(CachedConnectedTerminals::class);
 
         $this->storeManagerMock->method('getStore')->willReturn($this->storeMock);
         $this->sessionMock->method('getQuote')->willReturn($this->quoteMock);
