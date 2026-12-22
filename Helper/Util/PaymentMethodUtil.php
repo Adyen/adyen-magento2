@@ -70,8 +70,6 @@ class PaymentMethodUtil
         'maestro_amazonpay',
         'elo_amazonpay',
         'jcb_amazonpay',
-        'bcmc',
-        'bcmc_mobile',
         'afterpay',
         'afterpay_b2b',
         'afterpay_default',
