@@ -159,10 +159,19 @@ define(
             /*
              * Create generic AdyenCheckout library and mount payment method component
              * after selecting the payment method via overriding parent `selectPaymentMethod()` function.
+             * The component is rebuilt when switching back to this method, as its configuration (e.g. amount)
+             * may have changed while another payment method was selected.
              */
             selectPaymentMethod: function () {
+                const isAlreadySelected = this.isChecked() === this.getCode();
                 this._super();
-                this.createCheckoutComponent();
+
+                if (isAlreadySelected) {
+                    this.createCheckoutComponent();
+                } else {
+                    this.rebuildComponentAfterAmountChange();
+                }
+
                 return true;
             },
 
