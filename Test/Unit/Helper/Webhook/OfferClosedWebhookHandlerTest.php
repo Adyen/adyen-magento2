@@ -96,9 +96,11 @@ class OfferClosedWebhookHandlerTest extends AbstractAdyenTestCase
     public function testHandleWebhookLogsMismatchForNonAlternativePaymentMethod()
     {
         $order = $this->createMock(MagentoOrder::class);
-        $payment = $this->createPartialMock(Payment::class, ['getMethod', 'getMethodInstance']);
+        $payment = $this->createPartialMock(Payment::class, ['getMethod', 'getMethodInstance', 'getEntityId', 'getCcType']);
         $payment->method('getMethod')->willReturn('adyen_paypal_express');
         $payment->method('getMethodInstance')->willReturn($this->createMock(Adapter::class));
+        $payment->method('getEntityId')->willReturn(123);
+        $payment->method('getCcType')->willReturn(null);
         $order->method('getPayment')->willReturn($payment);
 
         $this->paymentMethodsHelper->method('compareOrderAndWebhookPaymentMethods')->willReturn(false);
