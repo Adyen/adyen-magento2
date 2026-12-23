@@ -69,6 +69,10 @@ class AdyenDonationCampaigns implements AdyenDonationCampaignsInterface
      */
     public function getCampaignData(Order $order): string
     {
+        if (!$this->donationsHelper->isOrderDonatable($order)) {
+            return json_encode([]);
+        }
+
         $donationToken = $order->getPayment()->getAdditionalInformation('donationToken');
         if (!$donationToken) {
             $this->adyenLogger->error('Missing donation token in payment additional information.');
