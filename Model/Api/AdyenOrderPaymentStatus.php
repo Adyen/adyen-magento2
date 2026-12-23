@@ -14,6 +14,7 @@ namespace Adyen\Payment\Model\Api;
 
 use Adyen\Payment\Api\AdyenOrderPaymentStatusInterface;
 use Adyen\Payment\Helper\Data;
+use Adyen\Payment\Helper\DonationsHelper;
 use Adyen\Payment\Helper\PaymentResponseHandler;
 use Adyen\Payment\Logger\AdyenLogger;
 use Magento\Sales\Api\OrderRepositoryInterface;
@@ -25,17 +26,20 @@ class AdyenOrderPaymentStatus implements AdyenOrderPaymentStatusInterface
     protected AdyenLogger $adyenLogger;
     protected Data $adyenHelper;
     private PaymentResponseHandler $paymentResponseHandler;
+    private DonationsHelper $donationsHelper;
 
     public function __construct(
         OrderRepositoryInterface $orderRepository,
         AdyenLogger $adyenLogger,
         Data $adyenHelper,
-        PaymentResponseHandler $paymentResponseHandler
+        PaymentResponseHandler $paymentResponseHandler,
+        DonationsHelper $donationsHelper
     ) {
         $this->orderRepository = $orderRepository;
         $this->adyenLogger = $adyenLogger;
         $this->adyenHelper = $adyenHelper;
         $this->paymentResponseHandler = $paymentResponseHandler;
+        $this->donationsHelper = $donationsHelper;
     }
 
     public function getOrderPaymentStatus(string $orderId): string
@@ -62,7 +66,7 @@ class AdyenOrderPaymentStatus implements AdyenOrderPaymentStatusInterface
         return json_encode($this->paymentResponseHandler->formatPaymentResponse(
             $additionalInformation['resultCode'],
             !empty($additionalInformation['action']) ? $additionalInformation['action'] : null,
-            !empty($additionalInformation['donationToken'])
+            !empty($additionalInformation['donationToken']) && $this->donationsHelper->isOrderDonatable($order)
         ));
     }
 }
