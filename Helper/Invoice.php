@@ -15,6 +15,7 @@ use Adyen\Payment\Api\Data\InvoiceInterface;
 use Adyen\Payment\Api\Data\NotificationInterface;
 use Adyen\Payment\Api\Data\OrderPaymentInterface;
 use Adyen\Payment\Api\Repository\AdyenInvoiceRepositoryInterface;
+use Adyen\Payment\Api\Repository\AdyenOrderPaymentRepositoryInterface;
 use Adyen\Payment\Logger\AdyenLogger;
 use Adyen\Payment\Model\Invoice as AdyenInvoice;
 use Adyen\Payment\Model\InvoiceFactory;
@@ -35,6 +36,8 @@ use Magento\Sales\Model\Order;
 use Magento\Sales\Model\Order\Email\Container\InvoiceIdentity;
 use Magento\Sales\Model\Order\Email\Sender\InvoiceSender;
 use Magento\Sales\Model\Order\Invoice as InvoiceModel;
+use Magento\Sales\Api\Data\TransactionInterface;
+use Magento\Sales\Model\Order\Payment as MagentoOrderPayment;
 use Magento\Store\Model\ScopeInterface;
 
 /**
@@ -57,6 +60,7 @@ class Invoice extends AbstractHelper
      * @param ChargedCurrency $chargedCurrencyHelper
      * @param OrderRepositoryInterface $orderRepository
      * @param AdyenInvoiceRepositoryInterface $adyenInvoiceRepository
+     * @param AdyenOrderPaymentRepositoryInterface $adyenOrderPaymentRepository
      */
     public function __construct(
         protected readonly Context $context,
@@ -70,7 +74,8 @@ class Invoice extends AbstractHelper
         protected readonly Transaction $transaction,
         protected readonly ChargedCurrency $chargedCurrencyHelper,
         protected readonly OrderRepositoryInterface $orderRepository,
-        protected readonly AdyenInvoiceRepositoryInterface $adyenInvoiceRepository
+        protected readonly AdyenInvoiceRepositoryInterface $adyenInvoiceRepository,
+        protected readonly AdyenOrderPaymentRepositoryInterface $adyenOrderPaymentRepository
     ) {
         parent::__construct($context);
     }
@@ -120,6 +125,10 @@ class Invoice extends AbstractHelper
                 }
 
                 $this->invoiceRepository->save($invoice);
+
+                if ($isAutoCapture) {
+                    $this->closeAuthorizationTransaction($order);
+                }
                 $this->adyenLogger->addAdyenNotification(sprintf(
                     'Notification %s created an invoice for order with pspReference %s and merchantReference %s',
                     $notification->getEntityId(),
@@ -376,6 +385,7 @@ class Invoice extends AbstractHelper
         $invoice->pay();
 
         $this->invoiceRepository->save($invoice);
+        $this->closeAuthorizationTransaction($order);
 
         $transactionSave = $this->transaction->addObject(
             $invoice
@@ -415,6 +425,17 @@ class Invoice extends AbstractHelper
             $notification->getAmountValue(),
             $invoice->getId()
         );
+
+        /*
+         * The invoice is paid before being saved, so InvoiceObserver doesn't link the adyen_invoice and doesn't
+         * update the captured amount of the adyen_order_payment. Update it here to reflect the capture correctly.
+         */
+        $adyenOrderPayment = $this->adyenOrderPaymentRepository->get((int) $adyenInvoice->getAdyenPaymentOrderId());
+        $adyenOrderPayment->setTotalCaptured(
+            (float) $adyenOrderPayment->getTotalCaptured() + (float) $adyenInvoice->getAmount()
+        );
+        $this->orderPaymentResourceModel->save($adyenOrderPayment);
+
         $this->adyenLogger->addAdyenInfoLog(sprintf(
             'Created new adyen_invoice linked to original reference %s, psp reference %s, and order %s.',
             $notification->getOriginalReference(),
@@ -434,6 +455,36 @@ class Invoice extends AbstractHelper
                 "Exception in Send Mail in Magento. This is an issue in the the core of Magento" .
                 $exception->getMessage()
             );
+        }
+    }
+
+    /**
+     * Close the authorization once the invoice is paid without Magento's online capture.
+     *
+     * The capture already happened at Adyen, so no capture transaction is created that would close
+     * the authorization. Left open, Magento still treats the payment as voidable.
+     *
+     * @param Order $order
+     * @return void
+     */
+    private function closeAuthorizationTransaction(Order $order): void
+    {
+        $payment = $order->getPayment();
+        if (!$payment instanceof MagentoOrderPayment) {
+            return;
+        }
+
+        // The authorization built while processing this webhook is a related object of the order and is saved
+        // again with the order, so that instance has to be closed, not a copy loaded from the repository.
+        $authorizationTransaction = $payment->getCreatedTransaction();
+        if (!$authorizationTransaction
+            || $authorizationTransaction->getTxnType() !== TransactionInterface::TYPE_AUTH
+        ) {
+            $authorizationTransaction = $payment->getAuthorizationTransaction();
+        }
+
+        if ($authorizationTransaction && !$authorizationTransaction->getIsClosed()) {
+            $authorizationTransaction->close();
         }
     }
 }

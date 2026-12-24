@@ -11,6 +11,7 @@
 
 namespace Adyen\Payment\Test\Unit\Helper;
 
+use Adyen\AdyenException;
 use Adyen\Payment\Api\Data\NotificationInterface;
 use Adyen\Payment\Api\Repository\AdyenCreditmemoRepositoryInterface;
 use Adyen\Payment\Helper\AdyenOrderPayment;
@@ -43,6 +44,7 @@ use Magento\Sales\Model\ResourceModel\Order\Status\CollectionFactory as OrderSta
 use Magento\Sales\Api\Data\TransactionInterface;
 use Magento\Sales\Model\Service\OrderService;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 #[AllowMockObjectsWithoutExpectations]
 class OrderTest extends AbstractAdyenTestCase
@@ -157,6 +159,89 @@ class OrderTest extends AbstractAdyenTestCase
         $order->expects($this->never())->method('cancel');
         $order->expects($this->never())->method('hold');
         $orderHelper->holdCancelOrder($order, false);
+    }
+
+    public static function voidNotificationDataProvider(): array
+    {
+        return [
+            'open authorisation transaction' => [true, false, true],
+            'closed authorisation transaction' => [true, true, false],
+            'no authorisation transaction' => [false, false, false]
+        ];
+    }
+
+    #[DataProvider('voidNotificationDataProvider')]
+    public function testHoldCancelOrderCancelRegistersVoidNotification(
+        bool $hasAuthorisationTransaction,
+        bool $isAuthorisationTransactionClosed,
+        bool $shouldRegisterVoid
+    ) {
+        $configHelper = $this->createConfiguredMock(Config::class, [
+            'getConfigData' => 'payment_cancelled',
+            'getNotificationsCanCancel' => true
+        ]);
+
+        $orderHelper = $this->createOrderHelper(
+            $this->createOrderStatusCollection(MagentoOrder::STATE_PROCESSING),
+            $configHelper,
+        );
+
+        $authorisationTransaction = $hasAuthorisationTransaction
+            ? $this->createConfiguredMock(Transaction::class, ['getIsClosed' => $isAuthorisationTransactionClosed])
+            : false;
+
+        $paymentMock = $this->createMock(Payment::class);
+        $paymentMock->method('getAuthorizationTransaction')->willReturn($authorisationTransaction);
+        $paymentMock->expects($this->never())->method('canVoid');
+
+        $order = $this->createMock(MagentoOrder::class);
+        $order->method('getPayment')->willReturn($paymentMock);
+        $order->method('hasInvoices')->willReturn(false);
+        $order->method('canCancel')->willReturn(true);
+
+        $calls = [];
+        $paymentMock->expects($shouldRegisterVoid ? $this->once() : $this->never())
+            ->method('registerVoidNotification')
+            ->willReturnCallback(function () use (&$calls, $paymentMock) {
+                $calls[] = 'registerVoidNotification';
+                return $paymentMock;
+            });
+        $order->expects($this->once())
+            ->method('cancel')
+            ->willReturnCallback(function () use (&$calls, $order) {
+                $calls[] = 'cancel';
+                return $order;
+            });
+
+        $orderHelper->holdCancelOrder($order, true);
+
+        $this->assertSame($shouldRegisterVoid ? ['registerVoidNotification', 'cancel'] : ['cancel'], $calls);
+    }
+
+    public function testHoldCancelOrderHoldDoesNotRegisterVoidNotification()
+    {
+        $configHelper = $this->createConfiguredMock(Config::class, [
+            'getConfigData' => MagentoOrder::STATE_HOLDED,
+            'getNotificationsCanCancel' => true
+        ]);
+
+        $orderHelper = $this->createOrderHelper(
+            $this->createOrderStatusCollection(MagentoOrder::STATE_PROCESSING),
+            $configHelper,
+        );
+
+        $paymentMock = $this->createMock(Payment::class);
+        $paymentMock->method('getAuthorizationTransaction')
+            ->willReturn($this->createConfiguredMock(Transaction::class, ['getIsClosed' => false]));
+        $paymentMock->expects($this->never())->method('registerVoidNotification');
+
+        $order = $this->createMock(MagentoOrder::class);
+        $order->method('getPayment')->willReturn($paymentMock);
+        $order->method('hasInvoices')->willReturn(false);
+        $order->method('canHold')->willReturn(true);
+        $order->expects($this->once())->method('hold');
+
+        $orderHelper->holdCancelOrder($order, true);
     }
 
     public function testHoldCancelOrderNotConfigurableToCancel()
@@ -434,6 +519,47 @@ class OrderTest extends AbstractAdyenTestCase
 
         $result = $orderHelper->addRefundFailedNotice($orderMock, $notification);
         $this->assertInstanceOf(NotificationInterface::class, $result);
+    }
+
+    public function testRefundFailedNoticeIsNotAddedIfCreditmemoLookupFails()
+    {
+        $notification = $this->createMock(Notification::class);
+
+        $adyenCreditmemoRepositoryMock = $this->createMock(AdyenCreditmemoRepositoryInterface::class);
+        $adyenCreditmemoRepositoryMock->expects($this->once())
+            ->method('getByRefundWebhook')
+            ->with($notification)
+            ->willThrowException(new AdyenException('Lookup failed'));
+
+        $notifierPool = $this->createMock(NotifierPool::class);
+        $notifierPool->expects($this->never())->method('addNotice');
+
+        $orderMock = $this->createMock(MagentoOrder::class);
+        $orderMock->expects($this->never())->method('addStatusHistoryComment');
+
+        $orderHelper = $this->createOrderHelper(
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            $notifierPool,
+            null,
+            null,
+            null,
+            $adyenCreditmemoRepositoryMock
+        );
+
+        $this->expectException(AdyenException::class);
+
+        $orderHelper->addRefundFailedNotice($orderMock, $notification);
     }
 
     public function testUpdatePaymentDetailsWithOrderInitiallyInStatePaymentReview()
