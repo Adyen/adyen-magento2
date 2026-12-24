@@ -378,6 +378,13 @@ class RefundDataBuilderTest extends AbstractAdyenTestCase
                 ],
                 'refundedValuesBefore' => [2500, 0]
             ],
+            'all payments already refunded in full' => [
+                'paymentAmounts' => [20.00, 23.75],
+                'creditMemos' => [
+                    ['amount' => 10.00, 'expectedValues' => [0, 0]]
+                ],
+                'refundedValuesBefore' => [2000, 2375]
+            ],
             'credit memo larger than what is left on the payments' => [
                 'paymentAmounts' => [20.00, 23.75],
                 'creditMemos' => [
@@ -479,6 +486,12 @@ class RefundDataBuilderTest extends AbstractAdyenTestCase
         $paymentMock->method('getMethod')->willReturn('adyen_giftcard');
 
         $chargedCurrencyMock = $this->createMock(ChargedCurrency::class);
+        $chargedCurrencyMock->method('getOrderAmountCurrency')->willReturn(
+            $this->createConfiguredMock(AdyenAmountCurrency::class, [
+                'getAmount' => array_sum(array_column($payments, 'amount')),
+                'getCurrencyCode' => $currency
+            ])
+        );
         $chargedCurrencyMock->method('getCreditMemoAmountCurrency')->willReturn(
             $this->createConfiguredMock(AdyenAmountCurrency::class, [
                 'getAmount' => $creditMemoAmount,
