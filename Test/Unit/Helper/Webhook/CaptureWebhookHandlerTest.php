@@ -15,8 +15,10 @@ use Magento\Sales\Model\Order as MagentoOrder;
 use Adyen\Payment\Model\Invoice as AdyenInvoice;
 use Adyen\Payment\Test\Unit\AbstractAdyenTestCase;
 use Adyen\Payment\Model\Order\Payment;
+use Adyen\Webhook\PaymentStates;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 #[AllowMockObjectsWithoutExpectations]
 class CaptureWebhookHandlerTest extends AbstractAdyenTestCase
@@ -50,7 +52,11 @@ class CaptureWebhookHandlerTest extends AbstractAdyenTestCase
     ): CaptureWebhookHandler
     {
         if ($invoiceHelper == null) {
-            $invoiceHelper = $this->createMockWithMethods(Invoice::class, ['handleCaptureWebhook'], []);
+            $invoiceHelper = $this->createMockWithMethods(
+                Invoice::class,
+                ['handleCaptureWebhook', 'handleFailedCaptureWebhook'],
+                []
+            );
         }
         if ($adyenOrderPaymentHelper == null) {
             $adyenOrderPaymentHelper = $this->createMockWithMethods(AdyenOrderPayment::class, ['refreshPaymentCaptureStatus'], []);
@@ -125,12 +131,17 @@ class CaptureWebhookHandlerTest extends AbstractAdyenTestCase
         $this->notification->method('isSuccessful')->willReturn(true);
 
         // Set up expectations on the invoiceHelperMock
-        $invoiceHelperMock = $this->createMockWithMethods(Invoice::class, ['handleCaptureWebhook'], []);
+        $invoiceHelperMock = $this->createMockWithMethods(
+            Invoice::class,
+            ['handleCaptureWebhook', 'handleFailedCaptureWebhook'],
+            []
+        );
         $invoiceHelperMock->expects($this->once())->method('handleCaptureWebhook')->willReturn([
             $adyenInvoice,
             $magentoInvoice,
             $orderMock
         ]);
+        $invoiceHelperMock->expects($this->never())->method('handleFailedCaptureWebhook');
 
         // Set up a partial mock of orderHelper to expect a call to fetchOrderByIncrementId
         $orderHelperMock = $this->createGeneratedMock(Order::class, [
@@ -173,15 +184,31 @@ class CaptureWebhookHandlerTest extends AbstractAdyenTestCase
         $this->assertEqualsCanonicalizing($this->order, $result);
     }
 
-    public function testHandleWebhookUnsuccessfulCaptureOnPaidTransition()
+    public static function unsuccessfulCaptureTransitionStateDataProvider(): array
+    {
+        return [
+            'complete order' => [PaymentStates::STATE_PAID],
+            'processing order' => [PaymentStates::STATE_IN_PROGRESS]
+        ];
+    }
+
+    #[DataProvider('unsuccessfulCaptureTransitionStateDataProvider')]
+    public function testHandleWebhookUnsuccessfulCapture(string $transitionState)
     {
         $this->notification->method('isSuccessful')->willReturn(false);
 
         $paymentMethodsHelperMock = $this->createMockWithMethods(PaymentMethods::class, ['isAutoCapture'], []);
         $paymentMethodsHelperMock->method('isAutoCapture')->willReturn(false);
 
-        $invoiceHelperMock = $this->createMockWithMethods(Invoice::class, ['handleCaptureWebhook'], []);
+        $invoiceHelperMock = $this->createMockWithMethods(
+            Invoice::class,
+            ['handleCaptureWebhook', 'handleFailedCaptureWebhook'],
+            []
+        );
         $invoiceHelperMock->expects($this->never())->method('handleCaptureWebhook');
+        $invoiceHelperMock->expects($this->once())
+            ->method('handleFailedCaptureWebhook')
+            ->with($this->order, $this->notification);
 
         $orderHelperMock = $this->createGeneratedMock(Order::class, ['fetchOrderByIncrementId', 'finalizeOrder']);
         $orderHelperMock->expects($this->never())->method('finalizeOrder');
@@ -197,7 +224,7 @@ class CaptureWebhookHandlerTest extends AbstractAdyenTestCase
             $paymentMethodsHelperMock
         );
 
-        $result = $this->captureWebhookHandler->handleWebhook($this->order, $this->notification, 'paid');
+        $result = $this->captureWebhookHandler->handleWebhook($this->order, $this->notification, $transitionState);
 
         $this->assertSame($this->order, $result);
     }

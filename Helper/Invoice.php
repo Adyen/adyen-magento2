@@ -286,6 +286,33 @@ class Invoice extends AbstractHelper
     }
 
     /**
+     * Handle an unsuccessful capture webhook notification by marking the linked adyen_invoice as failed.
+     * The magento invoice is not paid, and a successful adyen_invoice is never downgraded.
+     *
+     * @param Order $order
+     * @param Notification $notification
+     * @return void
+     * @throws AlreadyExistsException
+     */
+    public function handleFailedCaptureWebhook(Order $order, Notification $notification): void
+    {
+        $adyenInvoice = $this->adyenInvoiceRepository->getByCaptureWebhook($notification);
+
+        if (is_null($adyenInvoice) || $adyenInvoice->getStatus() === InvoiceInterface::STATUS_SUCCESSFUL) {
+            return;
+        }
+
+        $adyenInvoice->setStatus(InvoiceInterface::STATUS_FAILED);
+        $this->adyenInvoiceRepository->save($adyenInvoice);
+
+        $order->addCommentToStatusHistory(__(
+            'Capture with PSP reference %1 has failed. The invoice was not paid. Reason: %2',
+            $notification->getPspreference(),
+            $notification->getReason()
+        ));
+    }
+
+    /**
      * Link all the adyen_invoices related to the adyen_order_payment with the passed invoiceModel
      *
      * @param Payment $adyenOrderPayment
