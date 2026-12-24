@@ -12,8 +12,8 @@
 namespace Adyen\Payment\Model\Ui;
 
 use Adyen\AdyenException;
+use Adyen\Payment\Helper\CachedConnectedTerminals;
 use Adyen\Payment\Helper\Config;
-use Adyen\Payment\Helper\ConnectedTerminals;
 use Adyen\Payment\Helper\PaymentMethods;
 use Magento\Checkout\Model\ConfigProviderInterface;
 use Magento\Checkout\Model\Session;
@@ -32,14 +32,14 @@ class AdyenVirtualQuoteConfigProvider implements ConfigProviderInterface
      * @param StoreManagerInterface $storeManager
      * @param Config $configHelper
      * @param Session $session
-     * @param ConnectedTerminals $connectedTerminalsHelper
+     * @param CachedConnectedTerminals $connectedTerminalsHelper
      */
     public function __construct(
         private readonly PaymentMethods $paymentMethodsHelper,
         private readonly StoreManagerInterface $storeManager,
         private readonly Config $configHelper,
         private readonly Session $session,
-        private readonly ConnectedTerminals $connectedTerminalsHelper
+        private readonly CachedConnectedTerminals $connectedTerminalsHelper
     ) {}
 
     /**
