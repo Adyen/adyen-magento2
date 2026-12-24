@@ -21,7 +21,14 @@ use Adyen\Payment\Helper\Creditmemo as AdyenCreditmemoHelper;
 use Adyen\Payment\Helper\Data;
 use Adyen\Payment\Helper\Order;
 use Adyen\Payment\Helper\PaymentMethods;
+use Adyen\Payment\Helper\Webhook\RefundWebhookHandler;
 use Adyen\Payment\Model\AdyenAmountCurrency;
+use Adyen\Payment\Model\Creditmemo as AdyenCreditmemo;
+use Adyen\Payment\Model\CreditmemoFactory;
+use Adyen\Payment\Model\ResourceModel\Order\Payment as OrderPaymentResource;
+use Adyen\Webhook\Notification as WebhookNotification;
+use Adyen\Webhook\PaymentStates;
+use Adyen\Webhook\Processor\ProcessorFactory;
 use Adyen\Payment\Api\Data\CreditmemoInterface;
 use Adyen\Payment\Model\Notification;
 use Adyen\Payment\Model\ResourceModel\Order\Payment\CollectionFactory as OrderPaymentCollectionFactory;
@@ -473,6 +480,96 @@ class OrderTest extends AbstractAdyenTestCase
         $result = $orderHelper->refundOrder($order, $notification);
 
         $this->assertSame($order, $result);
+    }
+
+    public static function splitRefundNotificationOrder(): array
+    {
+        return [
+            'gift card succeeds first' => [false],
+            'card fails first' => [true],
+        ];
+    }
+
+    #[DataProvider('splitRefundNotificationOrder')]
+    public function testSplitRefundKeepsTheFailedCardRefundSeparate(bool $failureFirst): void
+    {
+        $giftCard = $this->createConfiguredMock(Notification::class, [
+            'getEventCode' => Notification::REFUND,
+            'getPspreference' => 'gift-refund',
+            'getOriginalReference' => 'gift-payment',
+            'getAmountValue' => 2000,
+            'getAmountCurrency' => 'EUR',
+            'getSuccess' => 'true',
+        ]);
+        $card = $this->createConfiguredMock(Notification::class, [
+            'getEventCode' => Notification::REFUND,
+            'getPspreference' => 'card-refund',
+            'getOriginalReference' => 'card-payment',
+            'getAmountValue' => 500,
+            'getAmountCurrency' => 'EUR',
+            'getSuccess' => 'false',
+            'getReason' => 'Insufficient in-process funds on account',
+        ]);
+
+        $giftMemo = $this->createPartialMock(AdyenCreditmemo::class, []);
+        $giftMemo
+            ->setPspreference('gift-refund')
+            ->setOriginalReference('gift-payment')
+            ->setAmount(20.0)
+            ->setStatus(CreditmemoInterface::WAITING_FOR_WEBHOOK_STATUS);
+        $cardMemo = $this->createPartialMock(AdyenCreditmemo::class, []);
+        $cardMemo
+            ->setPspreference('card-refund')
+            ->setOriginalReference('card-payment')
+            ->setAmount(5.0)
+            ->setStatus(CreditmemoInterface::WAITING_FOR_WEBHOOK_STATUS);
+
+        $repository = $this->createMock(AdyenCreditmemoRepositoryInterface::class);
+        $repository->method('getByRefundWebhook')->willReturnMap([[$giftCard, $giftMemo], [$card, $cardMemo]]);
+        $repository->expects($this->exactly(2))->method('save')->willReturnArgument(0);
+        $creditmemoHelper = new AdyenCreditmemoHelper(
+            $this->createStub(Context::class),
+            $this->createStub(Data::class),
+            $this->createGeneratedMock(CreditmemoFactory::class, ['create']),
+            $this->createStub(OrderPaymentResource::class),
+            $repository
+        );
+
+        $payments = $this->createMock(AdyenOrderPayment::class);
+        $payments->expects($this->once())->method('refundAdyenOrderPayment')
+            ->with($this->anything(), $this->identicalTo($giftCard));
+        $orderHelper = $this->createOrderHelper(
+            adyenPaymentOrderHelper: $payments,
+            orderPaymentCollectionFactory: $this->createAdyenOrderPaymentCollection(1),
+            adyenCreditmemoHelper: $creditmemoHelper,
+            adyenCreditmemoRepositoryMock: $repository
+        );
+        $handler = new RefundWebhookHandler(
+            $orderHelper,
+            $this->createStub(Config::class),
+            $this->createStub(AdyenLogger::class)
+        );
+        $order = $this->createMock(MagentoOrder::class);
+        $order->expects($this->never())->method('canCreditmemo');
+
+        foreach ($failureFirst ? [$card, $giftCard] : [$giftCard, $card] as $index => $notification) {
+            $item = WebhookNotification::createItem([
+                'eventCode' => $notification->getEventCode(),
+                'success' => $notification->getSuccess(),
+            ]);
+            $state = ProcessorFactory::create($item, PaymentStates::STATE_PAID)->process();
+            $handler->handleWebhook($order, $notification, $state);
+
+            if ($index === 0) {
+                $pending = $failureFirst ? $giftMemo : $cardMemo;
+                $this->assertSame(CreditmemoInterface::WAITING_FOR_WEBHOOK_STATUS, $pending->getStatus());
+            }
+        }
+
+        $this->assertSame(CreditmemoInterface::COMPLETED_STATUS, $giftMemo->getStatus());
+        $this->assertSame(CreditmemoInterface::FAILED_STATUS, $cardMemo->getStatus());
+        $this->assertSame('card-payment', $cardMemo->getOriginalReference());
+        $this->assertSame(5.0, $cardMemo->getAmount());
     }
 
     public function testRefundFailedNotice()
