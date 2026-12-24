@@ -9,6 +9,7 @@ use Adyen\Payment\Helper\Webhook;
 use Adyen\Payment\Helper\Webhook\WebhookHandlerInterface;
 use Adyen\Payment\Model\AdyenAmountCurrency;
 use Adyen\Payment\Model\Notification;
+use Adyen\Payment\Model\ResourceModel\Order\Payment as OrderPaymentResourceModel;
 use Adyen\Payment\Test\Unit\AbstractAdyenTestCase;
 use Magento\Framework\HTTP\PhpEnvironment\RemoteAddress;
 use Magento\Framework\Serialize\Serializer\Json;
@@ -198,7 +199,6 @@ class WebhookTest extends AbstractAdyenTestCase
         $orderMock = $this->getMockBuilder(Order::class)
             ->disableOriginalConstructor()
             ->getMock();
-        $orderMock->method('getData')->willReturnSelf();
 
         $paymentMock = $this->getMockBuilder(Payment::class)
             ->disableOriginalConstructor()
@@ -212,19 +212,13 @@ class WebhookTest extends AbstractAdyenTestCase
             ->disableOriginalConstructor()
             ->getMock();
 
-        $orderRepositoryMock = $this->createMock(OrderRepository::class);
-        $orderRepositoryMock->method('get')->willReturn($orderMock);
-
         $webhook = $this->createWebhookHelper(
             null,
             $serializerMock,
             null,
             null,
             null,
-            $loggerMock,
-            null,
-            null,
-            $orderRepositoryMock
+            $loggerMock
         );
 
         $notificationMock->expects($this->once())
@@ -234,11 +228,6 @@ class WebhookTest extends AbstractAdyenTestCase
         $notificationMock->expects($this->once())
             ->method('isSuccessful')
             ->willReturn(false);
-
-        $orderMock->expects($this->once())
-            ->method('getData')
-            ->with('adyen_notification_event_code')
-            ->willReturn('AUTHORISATION : FALSE');
 
         $orderMock->expects($this->once())
             ->method('getPayment')
@@ -1058,29 +1047,66 @@ class WebhookTest extends AbstractAdyenTestCase
         $this->assertInstanceOf(Order::class, $m->invoke($webhook, $order, $notification));
     }
 
-    public function testUpdateAdyenAttributesSkipsWhenPrevAuthTrueAndCurrentUnsuccessful(): void
+    public static function updateAdyenAttributesAuthorisedOrderProvider(): array
     {
+        return [
+            'failed authorisation after a successful one is ignored' => [
+                'isSuccessful' => false,
+                'linkedAdyenOrderPayments' => [['pspreference' => 'SUCCESS_PSP']],
+                'expectUpdate' => false
+            ],
+            'successful authorisation of an authorised order is applied' => [
+                'isSuccessful' => true,
+                'linkedAdyenOrderPayments' => [['pspreference' => 'SUCCESS_PSP']],
+                'expectUpdate' => true
+            ],
+            'failed authorisation of an unauthorised order is applied' => [
+                'isSuccessful' => false,
+                'linkedAdyenOrderPayments' => [],
+                'expectUpdate' => true
+            ]
+        ];
+    }
+
+    /**
+     * @dataProvider updateAdyenAttributesAuthorisedOrderProvider
+     */
+    public function testUpdateAdyenAttributesForAuthorisedOrder(
+        bool $isSuccessful,
+        array $linkedAdyenOrderPayments,
+        bool $expectUpdate
+    ): void {
         $notification = $this->createMock(Notification::class);
         $notification->method('getEventCode')->willReturn(Notification::AUTHORISATION);
-        $notification->method('isSuccessful')->willReturn(false);
+        $notification->method('isSuccessful')->willReturn($isSuccessful);
+        $notification->method('getPspreference')->willReturn('NOTIFICATION_PSP');
+        $notification->method('getPaymentMethod')->willReturn('paypal');
 
         $payment = $this->getMockBuilder(Payment::class)
             ->disableOriginalConstructor()
             ->addMethods(['setAdyenPspReference'])
+            ->onlyMethods(['setAdditionalInformation', 'getEntityId'])
             ->getMock();
+        $payment->method('getEntityId')->willReturn(42);
 
-        $payment->expects($this->never())->method('setAdyenPspReference');
+        $setAdditionalInformation = [];
+        $payment->method('setAdditionalInformation')->willReturnCallback(
+            function ($key, $value) use (&$setAdditionalInformation, $payment) {
+                $setAdditionalInformation[$key] = $value;
+                return $payment;
+            }
+        );
+        $payment->expects($expectUpdate ? $this->once() : $this->never())
+            ->method('setAdyenPspReference')
+            ->with('NOTIFICATION_PSP');
 
         $order = $this->createMock(Order::class);
         $order->method('getPayment')->willReturn($payment);
 
-        $orderWithPrev = $this->createMock(Order::class);
-        $orderWithPrev->method('getData')
-            ->with('adyen_notification_event_code')
-            ->willReturn('AUTHORISATION : TRUE');
-
-        $repo = $this->createMock(OrderRepository::class);
-        $repo->method('get')->willReturn($orderWithPrev);
+        $orderPaymentResourceModel = $this->createMock(OrderPaymentResourceModel::class);
+        $orderPaymentResourceModel->method('getLinkedAdyenOrderPayments')
+            ->with(42)
+            ->willReturn($linkedAdyenOrderPayments);
 
         $webhook = $this->createWebhookHelper(
             null,
@@ -1091,13 +1117,24 @@ class WebhookTest extends AbstractAdyenTestCase
             null,
             null,
             null,
-            $repo
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            $orderPaymentResourceModel
         );
 
-        $ref = new \ReflectionClass($webhook);
-        $m = $ref->getMethod('updateAdyenAttributes');
+        $this->assertSame($order, $this->invokeMethod($webhook, 'updateAdyenAttributes', [$order, $notification]));
 
-        $this->assertInstanceOf(Order::class, $m->invoke($webhook, $order, $notification));
+        if ($expectUpdate) {
+            $this->assertSame('NOTIFICATION_PSP', $setAdditionalInformation['pspReference'] ?? null);
+            $this->assertSame('paypal', $setAdditionalInformation['payment_method'] ?? null);
+        } else {
+            $this->assertSame([], $setAdditionalInformation);
+        }
     }
 
     public function testIsIpValidLogsCustomContext(): void
@@ -1184,13 +1221,6 @@ class WebhookTest extends AbstractAdyenTestCase
         $orderHelper = $this->createMock(\Adyen\Payment\Helper\Order::class);
         $orderHelper->method('getOrderByIncrementId')->with('MR-1')->willReturn($order);
 
-        // OrderRepository->get() must return an order-like object with getData()
-        $orderWithPrev = $this->createMock(Order::class);
-        $orderWithPrev->method('getData')->with('adyen_notification_event_code')->willReturn('AUTHORISATION : FALSE');
-
-        $orderRepository = $this->createMock(OrderRepository::class);
-        $orderRepository->method('get')->with(42)->willReturn($orderWithPrev);
-
         $pm = $this->createMock(PaymentMethods::class);
         $pm->method('isAdyenPayment')->with('adyen_cc')->willReturn(true);
 
@@ -1213,7 +1243,7 @@ class WebhookTest extends AbstractAdyenTestCase
             $logger,
             $factory,
             $orderHelper,
-            $orderRepository,
+            null,
             $pm,
             $repo
         );
@@ -1470,7 +1500,8 @@ class WebhookTest extends AbstractAdyenTestCase
         $orderStatusHistoryHelperMock = null,
         $ipAddressHelperMock = null,
         $remoteAddressMock = null,
-        $orderFactoryMock = null
+        $orderFactoryMock = null,
+        $orderPaymentResourceModelMock = null
     ): Webhook {
         if (is_null($mockSerializer)) {
             $mockSerializer = $this->createMock(SerializerInterface::class);
@@ -1511,6 +1542,9 @@ class WebhookTest extends AbstractAdyenTestCase
         if (is_null($orderFactoryMock)) {
             $orderFactoryMock = $this->createMock(OrderFactory::class);
         }
+        if (is_null($orderPaymentResourceModelMock)) {
+            $orderPaymentResourceModelMock = $this->createMock(OrderPaymentResourceModel::class);
+        }
 
         return new Webhook(
             $mockSerializer,
@@ -1525,7 +1559,8 @@ class WebhookTest extends AbstractAdyenTestCase
             $adyenNotificationRepositoryMock,
             $ipAddressHelperMock,
             $remoteAddressMock,
-            $orderFactoryMock
+            $orderFactoryMock,
+            $orderPaymentResourceModelMock
         );
     }
 }
