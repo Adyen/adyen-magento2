@@ -22,6 +22,8 @@ use Magento\Framework\Filesystem\Io\File;
 
 class DownloadApplePayDomainAssociationFile extends Action
 {
+    public const ADMIN_RESOURCE = 'Magento_Payment::payment';
+
     const FILE_NAME = 'apple-developer-merchantid-domain-association';
     const REMOTE_PATH = 'https://bae81f955b.cdn.adyen.com/checkoutshopper/.well-known';
     const PUB_PATH = 'pub';

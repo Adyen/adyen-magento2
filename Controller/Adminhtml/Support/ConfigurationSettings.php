@@ -16,6 +16,8 @@ use Magento\Framework\Controller\ResultFactory;
 
 class ConfigurationSettings extends Action
 {
+    public const ADMIN_RESOURCE = 'Adyen_Payment::support';
+
     public function execute()
     {
         $resultPage = $this->resultFactory->create(ResultFactory::TYPE_PAGE);

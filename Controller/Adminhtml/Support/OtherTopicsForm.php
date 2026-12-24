@@ -18,6 +18,8 @@ use Adyen\Payment\Helper\SupportFormHelper;
 
 class OtherTopicsForm extends Action
 {
+    public const ADMIN_RESOURCE = 'Adyen_Payment::support';
+
     const OTHER_TOPICS = 'other_topics_email_template';
 
     /**

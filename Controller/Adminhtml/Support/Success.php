@@ -16,6 +16,8 @@ use Magento\Framework\View\Result\Page;
 
 class Success extends Action
 {
+    public const ADMIN_RESOURCE = 'Adyen_Payment::support';
+
     /**
      * Load the page defined in corresponding layout XML
      *
