@@ -20,6 +20,7 @@ use Adyen\Payment\Helper\Data;
 use Adyen\Payment\Helper\Invoice;
 use Adyen\Payment\Model\AdyenAmountCurrency;
 use Adyen\Payment\Model\InvoiceFactory;
+use Adyen\Payment\Model\Notification;
 use Adyen\Payment\Model\Order\Payment;
 use Adyen\Payment\Test\Unit\AbstractAdyenTestCase;
 use Exception;
@@ -375,6 +376,72 @@ class InvoiceTest extends AbstractAdyenTestCase
         );
 
         $this->assertInstanceOf(AdyenInvoice::class, $result[0]);
+    }
+
+    public static function failedCaptureWebhookDataProvider(): array
+    {
+        return [
+            'pending adyen_invoice is marked as failed' => [InvoiceInterface::STATUS_PENDING_WEBHOOK, true, true],
+            'successful adyen_invoice is not downgraded' => [InvoiceInterface::STATUS_SUCCESSFUL, true, false],
+            'no linked adyen_invoice' => [null, false, false]
+        ];
+    }
+
+    /**
+     * @return void
+     * @throws AlreadyExistsException
+     */
+    #[DataProvider('failedCaptureWebhookDataProvider')]
+    public function testHandleFailedCaptureWebhook(
+        ?string $currentStatus,
+        bool $hasAdyenInvoice,
+        bool $expectFailed
+    ) {
+        $adyenInvoiceMock = $this->createMock(AdyenInvoice::class);
+        $adyenInvoiceMock->method('getStatus')->willReturn($currentStatus);
+        $adyenInvoiceMock->expects($expectFailed ? $this->once() : $this->never())
+            ->method('setStatus')
+            ->with(InvoiceInterface::STATUS_FAILED);
+
+        $adyenInvoiceRepositoryMock = $this->createMock(AdyenInvoiceRepositoryInterface::class);
+        $adyenInvoiceRepositoryMock->method('getByCaptureWebhook')
+            ->willReturn($hasAdyenInvoice ? $adyenInvoiceMock : null);
+        $adyenInvoiceRepositoryMock->expects($expectFailed ? $this->once() : $this->never())
+            ->method('save')
+            ->with($adyenInvoiceMock);
+
+        $magentoInvoiceRepositoryMock = $this->createMock(InvoiceRepositoryInterface::class);
+        $magentoInvoiceRepositoryMock->expects($this->never())->method('get');
+        $magentoInvoiceRepositoryMock->expects($this->never())->method('save');
+
+        $orderMock = $this->createMock(MagentoOrder::class);
+        $orderMock->expects($expectFailed ? $this->once() : $this->never())
+            ->method('addCommentToStatusHistory');
+
+        $notificationMock = $this->createConfiguredMock(Notification::class, [
+            'getEventCode' => 'CAPTURE',
+            'getPspreference' => 'ADY00000000TX',
+            'getOriginalReference' => 'ADY00000000XY',
+            'isSuccessful' => false,
+            'getReason' => 'Transaction is expired'
+        ]);
+
+        $invoiceHelper = $this->createInvoiceHelper(
+            null,
+            null,
+            null,
+            $magentoInvoiceRepositoryMock,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            $adyenInvoiceRepositoryMock
+        );
+
+        $invoiceHelper->handleFailedCaptureWebhook($orderMock, $notificationMock);
     }
 
     public function testLinkAndUpdateAdyenInvoices()
