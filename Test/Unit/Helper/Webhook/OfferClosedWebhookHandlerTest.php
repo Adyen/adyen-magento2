@@ -93,6 +93,31 @@ class OfferClosedWebhookHandlerTest extends AbstractAdyenTestCase
     }
 
 
+    public function testHandleWebhookLogsMismatchForNonAlternativePaymentMethod()
+    {
+        $order = $this->createMock(MagentoOrder::class);
+        $payment = $this->createPartialMock(Payment::class, ['getMethod', 'getMethodInstance', 'getEntityId', 'getCcType']);
+        $payment->method('getMethod')->willReturn('adyen_paypal_express');
+        $payment->method('getMethodInstance')->willReturn($this->createMock(Adapter::class));
+        $payment->method('getEntityId')->willReturn(123);
+        $payment->method('getCcType')->willReturn(null);
+        $order->method('getPayment')->willReturn($payment);
+
+        $this->paymentMethodsHelper->method('compareOrderAndWebhookPaymentMethods')->willReturn(false);
+        $this->paymentMethodsHelper->method('isAlternativePaymentMethod')->willReturn(false);
+        $this->paymentMethodsHelper->expects($this->never())->method('getAlternativePaymentMethodTxVariant');
+
+        $adyenLogger = $this->createMock(AdyenLogger::class);
+        $adyenLogger->expects($this->once())
+            ->method('addAdyenNotification')
+            ->with($this->stringContains('(adyen_paypal_express)'));
+
+        $webhookHandler = $this->createOfferClosedWebhookHandler($this->paymentMethodsHelper, $adyenLogger);
+
+        $result = $webhookHandler->handleWebhook($order, $this->createMock(Notification::class), 'PAYMENT_REVIEW');
+        $this->assertEquals($order, $result);
+    }
+
     public function testHandleWebhookReturnsOrderWhenCapturedPaymentsExist()
     {
         // Create a sample MagentoOrder and Notification
