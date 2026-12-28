@@ -600,6 +600,26 @@ class PaymentMethodsTest extends AbstractAdyenTestCase
         );
     }
 
+    #[DataProvider('unknownOrderPaymentMethodProvider')]
+    public function testCompareOrderAndWebhookPaymentMethodsWithoutCcType($notificationPaymentMethod)
+    {
+        $this->methodMock->method('getConfigData')->willReturn(null);
+        $this->orderPaymentMock->method('getMethodInstance')->willReturn($this->methodMock);
+        $this->orderPaymentMock->method('getMethod')->willReturn('adyen_paypal_express');
+        $this->orderPaymentMock->method('getCcType')->willReturn(null);
+        $this->orderMock->method('getPayment')->willReturn($this->orderPaymentMock);
+        $this->notificationMock->method('getPaymentMethod')->willReturn($notificationPaymentMethod);
+
+        $this->assertFalse(
+            $this->helper->compareOrderAndWebhookPaymentMethods($this->orderMock, $this->notificationMock)
+        );
+    }
+
+    public static function unknownOrderPaymentMethodProvider(): array
+    {
+        return [['visa'], [''], [null]];
+    }
+
     public static function comparePaymentMethodProvider(): array
     {
         return [
