@@ -16,6 +16,7 @@ use Magento\Framework\Exception\LocalizedException;
 use Magento\Sales\Api\Data\OrderInterface;
 use Magento\Sales\Model\Order\Payment;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Magento\Sales\Model\Order;
 
@@ -32,7 +33,10 @@ class AdyenDonationCampaignsTest extends AbstractAdyenTestCase
 
     protected function setUp(): void
     {
-        $this->donationsHelper = $this->createMock(DonationsHelper::class);
+        $this->donationsHelper = $this->createPartialMock(
+            DonationsHelper::class,
+            ['fetchDonationCampaigns', 'formatCampaign', 'setDonationCampaign']
+        );
         $this->orderRepository = $this->createMock(OrderRepository::class);
         $this->chargedCurrency = $this->createMock(ChargedCurrency::class);
         $this->adyenLogger = $this->createMock(AdyenLogger::class);
@@ -156,6 +160,46 @@ class AdyenDonationCampaignsTest extends AbstractAdyenTestCase
             ->with($this->stringContains('Missing donation token'));
 
         $this->campaigns->getCampaignData($order);
+    }
+
+    public static function orderStateDataProvider(): array
+    {
+        return [
+            'processing order' => [Order::STATE_PROCESSING, true],
+            'canceled order' => [Order::STATE_CANCELED, false],
+            'closed order' => [Order::STATE_CLOSED, false]
+        ];
+    }
+
+    #[Test]
+    #[DataProvider('orderStateDataProvider')]
+    public function getCampaignDataReturnsCampaignsOnlyForDonatableOrders(string $state, bool $isDonatable): void
+    {
+        $order = $this->createMock(Order::class);
+        $payment = $this->createMock(Payment::class);
+        $amountCurrency = $this->createConfiguredMock(\Adyen\Payment\Model\AdyenAmountCurrency::class, [
+            'getCurrencyCode' => 'EUR'
+        ]);
+
+        $order->method('getState')->willReturn($state);
+        $order->method('getStoreId')->willReturn(1);
+        $order->method('getPayment')->willReturn($payment);
+        $payment->method('getAdditionalInformation')->with('donationToken')->willReturn('token');
+
+        $this->chargedCurrency->method('getOrderAmountCurrency')->willReturn($amountCurrency);
+        $this->configHelper->method('getMerchantAccount')->willReturn('merchant123');
+        $this->localeHelper->method('getCurrentLocaleCode')->willReturn('en_US');
+
+        $this->donationsHelper->expects($isDonatable ? $this->once() : $this->never())
+            ->method('fetchDonationCampaigns')
+            ->willReturn(['donationCampaigns' => [['id' => 'camp123']]]);
+        $this->donationsHelper->method('formatCampaign')->willReturn(['id' => 'camp123']);
+        $this->donationsHelper->expects($isDonatable ? $this->once() : $this->never())
+            ->method('setDonationCampaign');
+
+        $result = $this->campaigns->getCampaignData($order);
+
+        $this->assertSame($isDonatable ? '{"id":"camp123"}' : '[]', $result);
     }
 
     #[Test]

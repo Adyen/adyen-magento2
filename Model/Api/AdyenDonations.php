@@ -31,6 +31,7 @@ class AdyenDonations implements AdyenDonationsInterface
     protected Data $dataHelper;
     private OrderRepository $orderRepository;
     private PaymentDataObjectFactoryInterface $paymentDataObjectFactory;
+    private DonationsHelper $donationsHelper;
 
     private $donationTryCount;
 
@@ -40,12 +41,14 @@ class AdyenDonations implements AdyenDonationsInterface
         Data $dataHelper,
         OrderRepository $orderRepository,
         PaymentDataObjectFactoryInterface $paymentDataObjectFactory,
+        DonationsHelper $donationsHelper
     ) {
         $this->commandPool = $commandPool;
         $this->jsonSerializer = $jsonSerializer;
         $this->dataHelper = $dataHelper;
         $this->orderRepository = $orderRepository;
         $this->paymentDataObjectFactory = $paymentDataObjectFactory;
+        $this->donationsHelper = $donationsHelper;
     }
 
     /**
@@ -65,6 +68,10 @@ class AdyenDonations implements AdyenDonationsInterface
      */
     public function makeDonation(string $payload, Order $order): void
     {
+        if (!$this->donationsHelper->isOrderDonatable($order)) {
+            throw new LocalizedException(__('Donation failed!'));
+        }
+
         try {
             $payload = $this->jsonSerializer->unserialize($payload);
             $payment = $order->getPayment();
