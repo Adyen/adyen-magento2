@@ -14,6 +14,7 @@ namespace Adyen\Payment\Model\Api;
 
 use Adyen\Payment\Api\GuestAdyenOrderPaymentStatusInterface;
 use Adyen\Payment\Helper\Data;
+use Adyen\Payment\Helper\DonationsHelper;
 use Adyen\Payment\Helper\PaymentResponseHandler;
 use Adyen\Payment\Logger\AdyenLogger;
 use Magento\Framework\Exception\NoSuchEntityException;
@@ -29,13 +30,15 @@ class GuestAdyenOrderPaymentStatus implements GuestAdyenOrderPaymentStatusInterf
      * @param Data $adyenHelper
      * @param PaymentResponseHandler $paymentResponseHandler
      * @param MaskedQuoteIdToQuoteIdInterface $maskedQuoteIdToQuoteId
+     * @param DonationsHelper $donationsHelper
      */
     public function __construct(
         protected readonly OrderRepositoryInterface $orderRepository,
         protected readonly AdyenLogger $adyenLogger,
         protected readonly Data $adyenHelper,
         private readonly PaymentResponseHandler $paymentResponseHandler,
-        private readonly MaskedQuoteIdToQuoteIdInterface $maskedQuoteIdToQuoteId
+        private readonly MaskedQuoteIdToQuoteIdInterface $maskedQuoteIdToQuoteId,
+        private readonly DonationsHelper $donationsHelper
     ) { }
 
     /**
@@ -78,7 +81,7 @@ class GuestAdyenOrderPaymentStatus implements GuestAdyenOrderPaymentStatusInterf
         return json_encode($this->paymentResponseHandler->formatPaymentResponse(
             $additionalInformation['resultCode'],
             !empty($additionalInformation['action']) ? $additionalInformation['action'] : null,
-            !empty($additionalInformation['donationToken'])
+            !empty($additionalInformation['donationToken']) && $this->donationsHelper->isOrderDonatable($order)
         ));
     }
 }

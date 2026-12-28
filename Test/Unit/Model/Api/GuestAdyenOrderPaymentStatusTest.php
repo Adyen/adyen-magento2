@@ -12,6 +12,7 @@
 namespace Adyen\Payment\Test\Unit\Model\Api;
 
 use Adyen\Payment\Helper\Data;
+use Adyen\Payment\Helper\DonationsHelper;
 use Adyen\Payment\Helper\PaymentResponseHandler;
 use Adyen\Payment\Logger\AdyenLogger;
 use Adyen\Payment\Model\Api\GuestAdyenOrderPaymentStatus;
@@ -47,7 +48,8 @@ class GuestAdyenOrderPaymentStatusTest extends AbstractAdyenTestCase
             $this->adyenLoggerMock,
             $this->adyenHelperMock,
             $this->paymentResponseHandlerMock,
-            $this->maskedQuoteIdToQuoteIdMock
+            $this->maskedQuoteIdToQuoteIdMock,
+            $this->createPartialMock(DonationsHelper::class, [])
         );
     }
 
@@ -155,5 +157,52 @@ class GuestAdyenOrderPaymentStatusTest extends AbstractAdyenTestCase
         $this->assertArrayHasKey('resultCode', $decodedResult);
         $this->assertTrue($decodedResult['isFinal']);
         $this->assertEquals($expectedResultCode, $decodedResult['resultCode']);
+    }
+
+    /**
+     * @return array[]
+     */
+    public static function canDonateDataProvider(): array
+    {
+        return [
+            'processing order with donation token' => [Order::STATE_PROCESSING, 'donation-token', true],
+            'processing order without donation token' => [Order::STATE_PROCESSING, null, false],
+            'canceled order with donation token' => [Order::STATE_CANCELED, 'donation-token', false],
+            'closed order with donation token' => [Order::STATE_CLOSED, 'donation-token', false]
+        ];
+    }
+
+    /**
+     * @return void
+     * @throws NotFoundException
+     */
+    #[DataProvider('canDonateDataProvider')]
+    public function testGetOrderPaymentStatusCanDonate(string $state, ?string $donationToken, bool $expectedCanDonate)
+    {
+        $cartId = 'abcdefg123456789abcdef';
+        $quoteId = 75;
+        $orderId = '50';
+
+        $this->maskedQuoteIdToQuoteIdMock->method('execute')->with($cartId)->willReturn($quoteId);
+
+        $paymentMock = $this->createMock(Order\Payment::class);
+        $paymentMock->method('getAdditionalInformation')->willReturn([
+            'resultCode' => PaymentResponseHandler::AUTHORISED,
+            'donationToken' => $donationToken
+        ]);
+
+        $orderMock = $this->createMock(Order::class);
+        $orderMock->method('getPayment')->willReturn($paymentMock);
+        $orderMock->method('getQuoteId')->willReturn($quoteId);
+        $orderMock->method('getState')->willReturn($state);
+
+        $this->orderRepositoryMock->method('get')->with($orderId)->willReturn($orderMock);
+
+        $result = json_decode(
+            $this->guestAdyenOrderPaymentStatus->getOrderPaymentStatus($orderId, $cartId),
+            true
+        );
+
+        $this->assertSame($expectedCanDonate, $result['canDonate']);
     }
 }

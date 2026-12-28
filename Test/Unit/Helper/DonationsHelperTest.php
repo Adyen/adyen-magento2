@@ -212,6 +212,26 @@ class DonationsHelperTest extends AbstractAdyenTestCase
         $this->assertSame($expectedAmounts, $stored['donationCampaignAmounts']);
     }
 
+    public static function isOrderDonatableDataProvider(): array
+    {
+        return [
+            'new order' => [Order::STATE_NEW, true],
+            'processing order' => [Order::STATE_PROCESSING, true],
+            'complete order' => [Order::STATE_COMPLETE, true],
+            'canceled order' => [Order::STATE_CANCELED, false],
+            'closed order' => [Order::STATE_CLOSED, false]
+        ];
+    }
+
+    #[DataProvider('isOrderDonatableDataProvider')]
+    public function testIsOrderDonatable(string $state, bool $expectedResult): void
+    {
+        $orderMock = $this->createMock(Order::class);
+        $orderMock->method('getState')->willReturn($state);
+
+        $this->assertSame($expectedResult, $this->donationsHelper->isOrderDonatable($orderMock));
+    }
+
     public static function isDonationAmountValidDataProvider(): array
     {
         $fixedAmounts = ['type' => 'fixedAmounts', 'currency' => 'EUR', 'values' => [100, 500, 700]];

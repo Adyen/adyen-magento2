@@ -9,6 +9,7 @@ use Magento\Framework\App\Helper\Context;
 use Adyen\Payment\Helper\Data;
 use Magento\Framework\Exception\LocalizedException;
 use Magento\Framework\Exception\NoSuchEntityException;
+use Magento\Sales\Api\Data\OrderInterface;
 use Magento\Sales\Model\Order;
 
 class DonationsHelper extends AbstractHelper
@@ -16,6 +17,10 @@ class DonationsHelper extends AbstractHelper
     const DONATION_CAMPAIGN_AMOUNTS = 'donationCampaignAmounts';
     const DONATION_TYPE_FIXED_AMOUNTS = 'fixedAmounts';
     const DONATION_TYPE_ROUNDUP = 'roundup';
+    const NON_DONATABLE_ORDER_STATES = [
+        Order::STATE_CANCELED,
+        Order::STATE_CLOSED
+    ];
 
     private Data $adyenHelper;
 
@@ -103,6 +108,11 @@ class DonationsHelper extends AbstractHelper
         ]);
 
         $order->save();
+    }
+
+    public function isOrderDonatable(OrderInterface $order): bool
+    {
+        return !in_array($order->getState(), self::NON_DONATABLE_ORDER_STATES, true);
     }
 
     public function isDonationAmountValid(mixed $campaignAmounts, array $amount, int $originalPaymentAmount): bool
