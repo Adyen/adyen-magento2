@@ -830,6 +830,7 @@
                 <item name="adyen_zip" xsi:type="string">AdyenPaymentCommandManager</item>
                 <item name="adyen_revolutpay" xsi:type="string">AdyenPaymentCommandManager</item>
                 <item name="adyen_paypay" xsi:type="string">AdyenPaymentCommandManager</item>
+                <item name="adyen_rakutenpay" xsi:type="string">AdyenPaymentCommandManager</item>
             </argument>
         </arguments>
     </type>
@@ -5021,6 +5022,58 @@
     <virtualType name="AdyenPaymentPaypayVaultConfig" type="Magento\Payment\Gateway\Config\Config">
         <arguments>
             <argument name="methodCode" xsi:type="string">adyen_paypay_vault</argument>
+        </arguments>
+    </virtualType>
+    <virtualType name="AdyenPaymentRakutenpayFacade" type="Adyen\Payment\Model\Method\Adapter">
+        <arguments>
+            <argument name="code" xsi:type="string">adyen_rakutenpay</argument>
+            <argument name="formBlockType" xsi:type="string">Magento\Payment\Block\Form</argument>
+            <argument name="infoBlockType" xsi:type="string">Adyen\Payment\Block\Info\PaymentMethodInfo</argument>
+            <argument name="valueHandlerPool" xsi:type="object">AdyenPaymentRakutenpayValueHandlerPool</argument>
+            <argument name="validatorPool" xsi:type="object">AdyenPaymentValidatorPool</argument>
+            <argument name="commandPool" xsi:type="object">AdyenPaymentCommandPool</argument>
+        </arguments>
+    </virtualType>
+    <virtualType name="AdyenPaymentRakutenpayValueHandlerPool" type="Magento\Payment\Gateway\Config\ValueHandlerPool">
+        <arguments>
+            <argument name="handlers" xsi:type="array">
+                <item name="default" xsi:type="string">AdyenPaymentRakutenpayConfigValueHandler</item>
+            </argument>
+        </arguments>
+    </virtualType>
+    <virtualType name="AdyenPaymentRakutenpayConfigValueHandler" type="Magento\Payment\Gateway\Config\ConfigValueHandler">
+        <arguments>
+            <argument name="configInterface" xsi:type="object">AdyenPaymentRakutenpayConfig</argument>
+        </arguments>
+    </virtualType>
+    <virtualType name="AdyenPaymentRakutenpayConfig" type="Magento\Payment\Gateway\Config\Config">
+        <arguments>
+            <argument name="methodCode" xsi:type="string">adyen_rakutenpay</argument>
+        </arguments>
+    </virtualType>
+    <virtualType name="AdyenPaymentRakutenpayVaultFacade" type="Adyen\Payment\Model\Method\PaymentMethodVault">
+        <arguments>
+            <argument name="code" xsi:type="string">adyen_rakutenpay_vault</argument>
+            <argument name="config" xsi:type="object">AdyenPaymentRakutenpayVaultConfig</argument>
+            <argument name="valueHandlerPool" xsi:type="object">AdyenPaymentRakutenpayVaultValueHandlerPool</argument>
+            <argument name="vaultProvider" xsi:type="object">AdyenPaymentRakutenpayFacade</argument>
+        </arguments>
+    </virtualType>
+    <virtualType name="AdyenPaymentRakutenpayVaultValueHandlerPool" type="Magento\Payment\Gateway\Config\ValueHandlerPool">
+        <arguments>
+            <argument name="handlers" xsi:type="array">
+                <item name="default" xsi:type="string">AdyenPaymentRakutenpayVaultConfigValueHandler</item>
+            </argument>
+        </arguments>
+    </virtualType>
+    <virtualType name="AdyenPaymentRakutenpayVaultConfigValueHandler" type="Magento\Payment\Gateway\Config\ConfigValueHandler">
+        <arguments>
+            <argument name="configInterface" xsi:type="object">AdyenPaymentRakutenpayVaultConfig</argument>
+        </arguments>
+    </virtualType>
+    <virtualType name="AdyenPaymentRakutenpayVaultConfig" type="Magento\Payment\Gateway\Config\Config">
+        <arguments>
+            <argument name="methodCode" xsi:type="string">adyen_rakutenpay_vault</argument>
         </arguments>
     </virtualType>
 </config>

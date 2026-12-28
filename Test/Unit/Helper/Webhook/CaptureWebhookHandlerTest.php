@@ -15,8 +15,10 @@ use Magento\Sales\Model\Order as MagentoOrder;
 use Adyen\Payment\Model\Invoice as AdyenInvoice;
 use Adyen\Payment\Test\Unit\AbstractAdyenTestCase;
 use Adyen\Payment\Model\Order\Payment;
+use Adyen\Webhook\PaymentStates;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 #[AllowMockObjectsWithoutExpectations]
 class CaptureWebhookHandlerTest extends AbstractAdyenTestCase
@@ -50,7 +52,11 @@ class CaptureWebhookHandlerTest extends AbstractAdyenTestCase
     ): CaptureWebhookHandler
     {
         if ($invoiceHelper == null) {
-            $invoiceHelper = $this->createMockWithMethods(Invoice::class, ['handleCaptureWebhook'], []);
+            $invoiceHelper = $this->createMockWithMethods(
+                Invoice::class,
+                ['handleCaptureWebhook', 'handleFailedCaptureWebhook'],
+                []
+            );
         }
         if ($adyenOrderPaymentHelper == null) {
             $adyenOrderPaymentHelper = $this->createMockWithMethods(
@@ -84,6 +90,8 @@ class CaptureWebhookHandlerTest extends AbstractAdyenTestCase
 
     public function testHandleWebhookWithAutoCapture()
     {
+        $this->notification->method('isSuccessful')->willReturn(true);
+
         // Mock the paymentMethodsHelper to return true for isAutoCapture
         $paymentMethodsHelperMock = $this->createMock(PaymentMethods::class);
         $paymentMethodsHelperMock->method('isAutoCapture')->willReturn(true);
@@ -124,13 +132,20 @@ class CaptureWebhookHandlerTest extends AbstractAdyenTestCase
 
         $orderMock = $this->createMock(MagentoOrder::class);
 
+        $this->notification->method('isSuccessful')->willReturn(true);
+
         // Set up expectations on the invoiceHelperMock
-        $invoiceHelperMock = $this->createMockWithMethods(Invoice::class, ['handleCaptureWebhook'], []);
+        $invoiceHelperMock = $this->createMockWithMethods(
+            Invoice::class,
+            ['handleCaptureWebhook', 'handleFailedCaptureWebhook'],
+            []
+        );
         $invoiceHelperMock->expects($this->once())->method('handleCaptureWebhook')->willReturn([
             $adyenInvoice,
             $magentoInvoice,
             $orderMock
         ]);
+        $invoiceHelperMock->expects($this->never())->method('handleFailedCaptureWebhook');
 
         // Set up a partial mock of orderHelper to expect a call to fetchOrderByIncrementId
         $orderHelperMock = $this->createGeneratedMock(Order::class, [
@@ -176,6 +191,7 @@ class CaptureWebhookHandlerTest extends AbstractAdyenTestCase
     public function testHandleWebhookWithPersistedAutoCaptureStatus()
     {
         $notification = $this->createWebhook('original_reference', 'ABCD1234GHJK5678');
+        $notification->method('isSuccessful')->willReturn(true);
 
         $adyenOrderPaymentHelperMock = $this->createMock(AdyenOrderPayment::class);
         $adyenOrderPaymentHelperMock->expects($this->once())
@@ -216,6 +232,8 @@ class CaptureWebhookHandlerTest extends AbstractAdyenTestCase
         );
         $magentoInvoice = $this->createMock(MagentoOrder\Invoice::class);
 
+        $this->notification->method('isSuccessful')->willReturn(true);
+
         $paymentMethodsHelperMock = $this->createMock(PaymentMethods::class);
         $paymentMethodsHelperMock->method('isAutoCapture')->willReturn(true);
 
@@ -252,8 +270,55 @@ class CaptureWebhookHandlerTest extends AbstractAdyenTestCase
         $this->assertSame($this->order, $result);
     }
 
+    public static function unsuccessfulCaptureTransitionStateDataProvider(): array
+    {
+        return [
+            'complete order' => [PaymentStates::STATE_PAID],
+            'processing order' => [PaymentStates::STATE_IN_PROGRESS]
+        ];
+    }
+
+    #[DataProvider('unsuccessfulCaptureTransitionStateDataProvider')]
+    public function testHandleWebhookUnsuccessfulCapture(string $transitionState)
+    {
+        $this->notification->method('isSuccessful')->willReturn(false);
+
+        $paymentMethodsHelperMock = $this->createMockWithMethods(PaymentMethods::class, ['isAutoCapture'], []);
+        $paymentMethodsHelperMock->method('isAutoCapture')->willReturn(false);
+
+        $invoiceHelperMock = $this->createMockWithMethods(
+            Invoice::class,
+            ['handleCaptureWebhook', 'handleFailedCaptureWebhook'],
+            []
+        );
+        $invoiceHelperMock->expects($this->never())->method('handleCaptureWebhook');
+        $invoiceHelperMock->expects($this->once())
+            ->method('handleFailedCaptureWebhook')
+            ->with($this->order, $this->notification);
+
+        $orderHelperMock = $this->createGeneratedMock(Order::class, ['fetchOrderByIncrementId', 'finalizeOrder']);
+        $orderHelperMock->expects($this->never())->method('finalizeOrder');
+
+        $adyenLoggerMock = $this->createMock(AdyenLogger::class);
+        $adyenLoggerMock->expects($this->once())->method('addAdyenNotification');
+
+        $this->captureWebhookHandler = $this->createCaptureWebhookHandler(
+            $invoiceHelperMock,
+            null,
+            $adyenLoggerMock,
+            $orderHelperMock,
+            $paymentMethodsHelperMock
+        );
+
+        $result = $this->captureWebhookHandler->handleWebhook($this->order, $this->notification, $transitionState);
+
+        $this->assertSame($this->order, $result);
+    }
+
     public function testHandleWebhookTransitionNotPaid()
     {
+        $this->notification->method('isSuccessful')->willReturn(true);
+
         // Test handleWebhook method with transition state different from "PAID"
         $result = $this->captureWebhookHandler->handleWebhook($this->order, $this->notification, 'NOT_PAID');
 

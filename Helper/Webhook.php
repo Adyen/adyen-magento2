@@ -20,6 +20,7 @@ use Adyen\Payment\Helper\Webhook\WebhookHandlerFactory;
 use Adyen\Payment\Logger\AdyenLogger;
 use Adyen\Payment\Model\Config\Source\PreAuthorized;
 use Adyen\Payment\Model\Notification;
+use Adyen\Payment\Model\ResourceModel\Order\Payment as OrderPaymentResourceModel;
 use Adyen\Webhook\Exception\InvalidDataException;
 use Adyen\Webhook\Notification as WebhookNotification;
 use Adyen\Webhook\PaymentStates;
@@ -73,6 +74,7 @@ class Webhook
      * @param IpAddress $ipAddressHelper
      * @param RemoteAddress $remoteAddress
      * @param OrderFactory $orderFactory
+     * @param OrderPaymentResourceModel $orderPaymentResourceModel
      */
     public function __construct(
         private readonly SerializerInterface $serializer,
@@ -87,7 +89,8 @@ class Webhook
         private readonly AdyenNotificationRepositoryInterface $notificationRepository,
         private readonly IpAddress $ipAddressHelper,
         private readonly RemoteAddress $remoteAddress,
-        private readonly OrderFactory $orderFactory
+        private readonly OrderFactory $orderFactory,
+        private readonly OrderPaymentResourceModel $orderPaymentResourceModel
     ) {
         $this->klarnaReservationNumber = null;
         $this->ratepayDescriptor = null;
@@ -175,8 +178,6 @@ class Webhook
 
             // update order details
             $order = $this->updateAdyenAttributes($order, $notification);
-
-            $order->getPayment()->setAdditionalInformation('payment_method', $notification->getPaymentMethod());
 
             // Get transition state
             $currentState = $this->getCurrentState($order->getState());
@@ -369,26 +370,30 @@ class Webhook
             $notification->getAdditionalData()
         ) : [];
 
+        $payment = $order->getPayment();
+
         if ($notification->getEventCode() == Notification::AUTHORISATION
             || $notification->getEventCode() == Notification::HANDLED_EXTERNALLY
         ) {
             /*
              * if current notification is authorisation : false and
-             * the  previous notification was authorisation : true do not update pspreference
+             * the order has already been authorised do not update pspreference and payment method
              */
-            if (!$notification->isSuccessful()) {
-                $previousAdyenEventCode = $this->orderRepository
-                    ->get($order->getId())
-                    ->getData('adyen_notification_event_code');
-                if ($previousAdyenEventCode != "AUTHORISATION : TRUE") {
-                    $this->updateOrderPaymentWithAdyenAttributes($order->getPayment(), $notification, $additionalData);
-                }
-            } else {
-                $this->updateOrderPaymentWithAdyenAttributes($order->getPayment(), $notification, $additionalData);
+            if (!$notification->isSuccessful() && $this->hasAuthorisedAdyenOrderPayment($payment)) {
+                return $order;
             }
+
+            $this->updateOrderPaymentWithAdyenAttributes($payment, $notification, $additionalData);
         }
 
+        $payment->setAdditionalInformation('payment_method', $notification->getPaymentMethod());
+
         return $order;
+    }
+
+    private function hasAuthorisedAdyenOrderPayment(Order\Payment $payment): bool
+    {
+        return !empty($this->orderPaymentResourceModel->getLinkedAdyenOrderPayments($payment->getEntityId()));
     }
 
     private function updateOrderPaymentWithAdyenAttributes(
