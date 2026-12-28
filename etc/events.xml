@@ -374,4 +374,7 @@
     <event name="payment_method_assign_data_adyen_paypay">
         <observer name="adyen_paypay_gateway_data_assign" instance="Adyen\Payment\Observer\AdyenPaymentMethodDataAssignObserver" />
     </event>
+    <event name="payment_method_assign_data_adyen_rakutenpay">
+        <observer name="adyen_rakutenpay_gateway_data_assign" instance="Adyen\Payment\Observer\AdyenPaymentMethodDataAssignObserver" />
+    </event>
 </config>

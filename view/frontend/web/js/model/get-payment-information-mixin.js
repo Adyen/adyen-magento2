@@ -19,7 +19,7 @@ define([
 
     return function (paymentInformationAction) {
         return wrapper.wrap(paymentInformationAction, function (originalAction) {
-            return originalAction().then(function (result) {
+            return originalAction().done(function (result) {
                 if (!!result.extension_attributes) {
                     let adyenPaymentMethodsResponse = result.extension_attributes.adyen_payment_methods_response;
                     let adyenConnectedTerminals = result.extension_attributes.adyen_connected_terminals;
@@ -32,8 +32,6 @@ define([
                         adyenPaymentService.setConnectedTerminals(adyenConnectedTerminals);
                     }
                 }
-
-                return result;
             });
         });
     };
