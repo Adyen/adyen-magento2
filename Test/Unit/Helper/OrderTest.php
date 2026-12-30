@@ -562,6 +562,60 @@ class OrderTest extends AbstractAdyenTestCase
         $orderHelper->addRefundFailedNotice($orderMock, $notification);
     }
 
+    public static function modificationEventCodeDataProvider(): array
+    {
+        return [
+            [Notification::CANCELLATION],
+            [Notification::CANCEL_OR_REFUND]
+        ];
+    }
+
+    #[DataProvider('modificationEventCodeDataProvider')]
+    public function testModificationFailedNotice(string $eventCode)
+    {
+        $notification = $this->createConfiguredMock(Notification::class, [
+            'getMerchantReference' => '100001',
+            'getPspreference' => 'ADY00000000TX',
+            'getReason' => 'Insufficient balance on payment',
+            'getEventCode' => $eventCode
+        ]);
+
+        $description = 'Reason: Insufficient balance on payment | PSPReference: ADY00000000TX | '
+            . 'You can go to Adyen Customer Area and trigger this modification manually or contact our support.';
+
+        $notifierPool = $this->createMock(NotifierPool::class);
+        $notifierPool->expects($this->once())
+            ->method('addNotice')
+            ->with('Adyen: ' . $eventCode . ' for order #100001 has failed', $description);
+
+        $orderMock = $this->createConfiguredMock(MagentoOrder::class, ['getStatus' => 'processing']);
+        $orderMock->expects($this->once())
+            ->method('addStatusHistoryComment')
+            ->with(
+                $eventCode . ' has failed. The order was not changed.<br /> ' . $description,
+                'processing'
+            );
+        $orderMock->expects($this->never())->method('setState');
+
+        $orderHelper = $this->createOrderHelper(
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            $notifierPool
+        );
+
+        $orderHelper->addModificationFailedNotice($orderMock, $notification);
+    }
+
     public function testUpdatePaymentDetailsWithOrderInitiallyInStatePaymentReview()
     {
         $pspReference = '123456ABCDEF';

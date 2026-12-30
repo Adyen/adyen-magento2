@@ -45,6 +45,12 @@ class CancelOrRefundWebhookHandler implements WebhookHandlerInterface
      */
     public function handleWebhook(MagentoOrder $order, Notification $notification, string $transitionState): MagentoOrder
     {
+        if (!$notification->isSuccessful()) {
+            $this->orderHelper->addModificationFailedNotice($order, $notification);
+
+            return $order;
+        }
+
         $modificationAction = $this->getModificationAction($notification);
         $orderId = $order->getIncrementId();
 

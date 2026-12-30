@@ -40,6 +40,12 @@ class CancellationWebhookHandler implements WebhookHandlerInterface
         Notification $notification,
         string $transitionState
     ): MagentoOrder {
+        if (!$notification->isSuccessful()) {
+            $this->orderHelper->addModificationFailedNotice($order, $notification);
+
+            return $order;
+        }
+
         /** @var MagentoOrder\Invoice $invoice */
         $invoices = $order->getInvoiceCollection();
 

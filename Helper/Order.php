@@ -482,6 +482,38 @@ class Order extends AbstractHelper
     }
 
     /**
+     * Inform the merchant about an unsuccessful CANCELLATION or CANCEL_OR_REFUND webhook. The order is not changed.
+     *
+     * @param MagentoOrder $order
+     * @param Notification $notification
+     * @return void
+     */
+    public function addModificationFailedNotice(MagentoOrder $order, Notification $notification): void
+    {
+        $description = __(
+            'Reason: %1 | PSPReference: %2 | You can go to Adyen Customer Area and trigger '
+            . 'this modification manually or contact our support.',
+            $notification->getReason(),
+            $notification->getPspreference()
+        );
+
+        $this->notifierPool->addNotice(
+            __(
+                'Adyen: %1 for order #%2 has failed',
+                $notification->getEventCode(),
+                $notification->getMerchantReference()
+            ),
+            $description,
+            $this->dataHelper->getPspReferenceSearchUrl($notification->getPspreference(), $notification->getLive())
+        );
+
+        $order->addStatusHistoryComment(
+            __('%1 has failed. The order was not changed.<br /> %2', $notification->getEventCode(), $description),
+            $order->getStatus()
+        );
+    }
+
+    /**
      * Set order state, based on the passed status
      *
      * @param MagentoOrder $order
