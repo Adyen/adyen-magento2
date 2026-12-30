@@ -153,6 +153,7 @@ class BeforeShipmentObserverTest extends AbstractAdyenTestCase
             ->with('capture_for_openinvoice', BeforeShipmentObserver::XML_ADYEN_ABSTRACT_PREFIX, 1)
             ->willReturn(BeforeShipmentObserver::ONSHIPMENT_CAPTURE_OPENINVOICE);
 
+        $this->shipmentMock->method('isObjectNew')->willReturn(true);
         $this->orderMock->method('canInvoice')->willReturn(false);
 
         $this->adyenLoggerMock->expects($this->once())->method('addAdyenInfoLog');
@@ -187,9 +188,45 @@ class BeforeShipmentObserverTest extends AbstractAdyenTestCase
         $shipmentItem = $this->createMock(ShipmentItemInterface::class);
         $shipmentItem->method('getOrderItemId')->willReturn(1);
         $shipmentItem->method('getQty')->willReturn(10);
+        $this->shipmentMock->method('isObjectNew')->willReturn(true);
         $this->shipmentMock->method('getItems')->willReturn([$shipmentItem]);
 
         $this->invoiceRepositoryMock->expects($this->once())->method('save');
+
+        $this->beforeShipmentObserver->execute($this->observerMock);
+    }
+
+    public function testExistingShipment()
+    {
+        $randomPaymentMethod = 'adyen_klarna';
+
+        $paymentMethodInstanceMock = $this->createMock(MethodInterface::class);
+
+        $this->paymentMock->method('getMethod')->willReturn($randomPaymentMethod);
+        $this->paymentMock->method('getMethodInstance')->willReturn($paymentMethodInstanceMock);
+
+        $this->paymentMethodsHelperMock->method('isAdyenPayment')->willReturn(true);
+        $this->paymentMethodsHelperMock->method('isOpenInvoice')
+            ->with($paymentMethodInstanceMock)
+            ->willReturn(true);
+
+        $this->configHelperMock->method('getConfigData')
+            ->with('capture_for_openinvoice', BeforeShipmentObserver::XML_ADYEN_ABSTRACT_PREFIX, 1)
+            ->willReturn(BeforeShipmentObserver::ONSHIPMENT_CAPTURE_OPENINVOICE);
+
+        $invoiceMock = $this->createMock(Order\Invoice::class);
+        $invoiceMock->method('getOrder')->willReturn($this->orderMock);
+
+        $this->orderMock->method('canInvoice')->willReturn(true);
+        $this->orderMock->method('prepareInvoice')->willReturn($invoiceMock);
+
+        $shipmentItem = $this->createMock(ShipmentItemInterface::class);
+        $shipmentItem->method('getOrderItemId')->willReturn(1);
+        $shipmentItem->method('getQty')->willReturn(10);
+        $this->shipmentMock->method('isObjectNew')->willReturn(false);
+        $this->shipmentMock->method('getItems')->willReturn([$shipmentItem]);
+
+        $this->invoiceRepositoryMock->expects($this->never())->method('save');
 
         $this->beforeShipmentObserver->execute($this->observerMock);
     }
@@ -224,6 +261,7 @@ class BeforeShipmentObserverTest extends AbstractAdyenTestCase
         $shipmentItem = $this->createMock(ShipmentItemInterface::class);
         $shipmentItem->method('getOrderItemId')->willReturn(1);
         $shipmentItem->method('getQty')->willReturn(10);
+        $this->shipmentMock->method('isObjectNew')->willReturn(true);
         $this->shipmentMock->method('getItems')->willReturn([$shipmentItem]);
 
         $this->invoiceRepositoryMock->method('save')->willThrowException(new Exception());
