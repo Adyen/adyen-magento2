@@ -13,6 +13,7 @@ use Magento\Framework\Serialize\SerializerInterface;
 use Magento\Quote\Api\Data\PaymentInterface;
 use Magento\Sales\Model\Order;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 #[AllowMockObjectsWithoutExpectations]
 class CancelOrRefundWebhookHandlerTest extends AbstractAdyenTestCase
@@ -33,7 +34,7 @@ class CancelOrRefundWebhookHandlerTest extends AbstractAdyenTestCase
     }
 
     public function testHandleWebhookWithCancel(){
-        $notificationMock =  $this->createMock(Notification::class);
+        $notificationMock = $this->createConfiguredMock(Notification::class, ['isSuccessful' => true]);
         $orderId = 123;
 
         $paymentMock = $this->createMock(Order\Payment::class);
@@ -65,7 +66,7 @@ class CancelOrRefundWebhookHandlerTest extends AbstractAdyenTestCase
 
     public function testHandleWebhookWithRefund()
     {
-        $notificationMock =  $this->createMock(Notification::class);
+        $notificationMock = $this->createConfiguredMock(Notification::class, ['isSuccessful' => true]);
         $orderId = 123;
 
         $paymentMock = $this->createMock(Order\Payment::class);
@@ -99,7 +100,8 @@ class CancelOrRefundWebhookHandlerTest extends AbstractAdyenTestCase
     {
         // Prepare the necessary data for the test
         $notificationMock =  $this->createConfiguredMock(Notification::class, [
-            'getAdditionalData' => ''
+            'getAdditionalData' => '',
+            'isSuccessful' => true
         ]);
         $orderId = 123; // Replace with the actual order ID for the test
 
@@ -123,7 +125,7 @@ class CancelOrRefundWebhookHandlerTest extends AbstractAdyenTestCase
 
     public function testHandleWebhookWithOrderAlreadyCanceled()
     {
-        $notificationMock =  $this->createMock(Notification::class);
+        $notificationMock = $this->createConfiguredMock(Notification::class, ['isSuccessful' => true]);
         $orderId = 123;
 
         $paymentMock = $this->createMock(Order\Payment::class);
@@ -151,6 +153,88 @@ class CancelOrRefundWebhookHandlerTest extends AbstractAdyenTestCase
         $resultOrder = $webhookHandler->handleWebhook($this->orderMock, $notificationMock, $transitionState);
 
         $this->assertInstanceOf(Order::class, $resultOrder);
+    }
+
+    public static function modificationActionDataProvider(): array
+    {
+        return [
+            'cancel' => ['cancel', 'holdCancelOrder', 'refundOrder'],
+            'refund' => ['refund', 'refundOrder', 'holdCancelOrder']
+        ];
+    }
+
+    #[DataProvider('modificationActionDataProvider')]
+    public function testHandleWebhookWithModificationAction(
+        string $modificationAction,
+        string $expectedMethod,
+        string $unexpectedMethod
+    ) {
+        $notificationMock = $this->createConfiguredMock(Notification::class, [
+            'getAdditionalData' => json_encode(['modification.action' => $modificationAction]),
+            'isSuccessful' => true
+        ]);
+        $serializerMock = $this->createConfiguredMock(SerializerInterface::class, [
+            'unserialize' => ['modification.action' => $modificationAction]
+        ]);
+        $this->orderMock->method('getPayment')->willReturn($this->createMock(Order\Payment::class));
+
+        $orderHelperMock = $this->createMock(OrderHelper::class);
+        $orderHelperMock->expects($this->once())->method($expectedMethod)->willReturn($this->orderMock);
+        $orderHelperMock->expects($this->never())->method($unexpectedMethod);
+        $orderHelperMock->expects($this->never())->method('addModificationFailedNotice');
+
+        $webhookHandler = $this->createCancelOrRefundWebhookHandler(null, $serializerMock, $orderHelperMock);
+        $webhookHandler->handleWebhook($this->orderMock, $notificationMock, PaymentStates::STATE_REFUNDED);
+    }
+
+    public static function unsuccessfulWebhookDataProvider(): array
+    {
+        return [
+            'cancel, order can be cancelled' => [['modification.action' => 'cancel'], true],
+            'refund, order can not be cancelled' => [['modification.action' => 'refund'], false],
+            'no modification action, order can be cancelled' => [[], true],
+            'no modification action, order can not be cancelled' => [[], false]
+        ];
+    }
+
+    #[DataProvider('unsuccessfulWebhookDataProvider')]
+    public function testHandleUnsuccessfulWebhook(array $additionalData, bool $canCancel)
+    {
+        $notificationMock = $this->createConfiguredMock(Notification::class, [
+            'getAdditionalData' => json_encode($additionalData),
+            'isSuccessful' => false
+        ]);
+        $serializerMock = $this->createConfiguredMock(SerializerInterface::class, [
+            'unserialize' => $additionalData
+        ]);
+
+        $this->orderMock->method('canCancel')->willReturn($canCancel);
+        $this->orderMock->method('getPayment')->willReturn($this->createMock(Order\Payment::class));
+
+        $orderHelperMock = $this->createMock(OrderHelper::class);
+        $orderHelperMock->expects($this->never())->method('holdCancelOrder');
+        $orderHelperMock->expects($this->never())->method('refundOrder');
+        $orderHelperMock->expects($this->once())
+            ->method('addModificationFailedNotice')
+            ->with($this->orderMock, $notificationMock);
+
+        $cleanupAdditionalInformationMock = $this->createMock(CleanupAdditionalInformation::class);
+        $cleanupAdditionalInformationMock->expects($this->never())->method('execute');
+
+        $webhookHandler = $this->createCancelOrRefundWebhookHandler(
+            null,
+            $serializerMock,
+            $orderHelperMock,
+            $cleanupAdditionalInformationMock
+        );
+
+        $resultOrder = $webhookHandler->handleWebhook(
+            $this->orderMock,
+            $notificationMock,
+            PaymentStates::STATE_PAID
+        );
+
+        $this->assertSame($this->orderMock, $resultOrder);
     }
 
     protected function createCancelOrRefundWebhookHandler(
