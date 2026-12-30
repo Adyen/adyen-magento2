@@ -33,6 +33,7 @@ class PaymentResponseHandler
     const IDENTIFY_SHOPPER = 'IdentifyShopper';
     const CHALLENGE_SHOPPER = 'ChallengeShopper';
     const RECEIVED = 'Received';
+    const RECEIVED_NOT_SUCCESSFUL_PAYMENT_METHODS = ['alipay_hk', 'twint'];
     const PENDING = 'Pending';
     const PRESENT_TO_SHOPPER = 'PresentToShopper';
     const ERROR = 'Error';
@@ -311,8 +312,16 @@ class PaymentResponseHandler
                 break;
             case self::RECEIVED:
                 $result = true;
-                if (str_contains((string)$paymentMethod, "alipay_hk")) {
-                    $result = false;
+                /*
+                 * For these payment methods `Received` is also returned when the shopper abandons
+                 * the payment, so the shopper should not be redirected to the success page.
+                 * The order is finalised by the webhook.
+                 */
+                foreach (self::RECEIVED_NOT_SUCCESSFUL_PAYMENT_METHODS as $notSuccessfulPaymentMethod) {
+                    if (str_contains((string)$paymentMethod, $notSuccessfulPaymentMethod)) {
+                        $result = false;
+                        break;
+                    }
                 }
                 $this->adyenLogger->addAdyenResult('Do nothing wait for the notification');
                 break;
