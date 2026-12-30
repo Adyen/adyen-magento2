@@ -111,6 +111,14 @@ class BeforeShipmentObserver extends AbstractDataAssignObserver
             return;
         }
 
+        if (!$shipment->isObjectNew()) {
+            $this->logger->addAdyenInfoLog(
+                "Shipment already exists for order id {$order->getId()}",
+                ['observer' => 'BeforeShipmentObserver']
+            );
+            return;
+        }
+
         if (!$order->canInvoice()) {
             $this->logger->addAdyenInfoLog(
                 "Cannot invoice order with id {$order->getId()}",
