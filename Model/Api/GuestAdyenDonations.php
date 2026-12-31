@@ -14,26 +14,23 @@ namespace Adyen\Payment\Model\Api;
 
 use Adyen\AdyenException;
 use Adyen\Payment\Api\GuestAdyenDonationsInterface;
-use Adyen\Payment\Logger\AdyenLogger;
 use Adyen\Payment\Model\Sales\OrderRepository;
 use Magento\Framework\Exception\LocalizedException;
 use Magento\Framework\Exception\NoSuchEntityException;
-use Magento\Quote\Model\MaskedQuoteIdToQuoteIdInterface;
 
 class GuestAdyenDonations implements GuestAdyenDonationsInterface
 {
     /**
      * @param AdyenDonations $adyenDonationsModel
      * @param OrderRepository $orderRepository
-     * @param MaskedQuoteIdToQuoteIdInterface $maskedQuoteIdToQuoteId
-     * @param AdyenLogger $adyenLogger
+     * @param MaskedCartResolver $maskedCartResolver
      */
     public function __construct(
         private readonly AdyenDonations $adyenDonationsModel,
         private readonly OrderRepository $orderRepository,
-        private readonly MaskedQuoteIdToQuoteIdInterface $maskedQuoteIdToQuoteId,
-        private readonly AdyenLogger $adyenLogger
-    ) { }
+        private readonly MaskedCartResolver $maskedCartResolver
+    ) {
+    }
 
     /**
      * @param string $cartId
@@ -44,19 +41,15 @@ class GuestAdyenDonations implements GuestAdyenDonationsInterface
      */
     public function donate(string $cartId, string $payload): void
     {
-        try {
-            $quoteId = $this->maskedQuoteIdToQuoteId->execute($cartId);
-        } catch (NoSuchEntityException $e) {
-            $errorMessage = sprintf("Quote with masked ID %s not found!", $cartId);
-            $this->adyenLogger->error($errorMessage);
-
-            throw new AdyenException(__('Donation Failed!'));
-        }
-
-        $order = $this->orderRepository->getOrderByQuoteId($quoteId);
+        $cart = $this->maskedCartResolver->resolve($cartId);
+        $order = $this->orderRepository->getOrderByQuoteId((int) $cart->getId());
 
         if (!$order) {
             throw new AdyenException(__('Donation Failed!'));
+        }
+
+        if ((int) $order->getCustomerId() !== (int) $cart->getCustomerId()) {
+            throw new NoSuchEntityException();
         }
 
         $this->adyenDonationsModel->makeDonation($payload, $order);
