@@ -13,10 +13,10 @@ namespace Adyen\Payment\Test\Unit\Model\Api;
 
 use Adyen\Payment\Helper\StateData;
 use Adyen\Payment\Model\Api\GuestAdyenStateData;
+use Adyen\Payment\Model\Api\MaskedCartResolver;
 use Adyen\Payment\Test\Unit\AbstractAdyenTestCase;
 use Magento\Framework\Exception\InputException;
 use Magento\Framework\Exception\NoSuchEntityException;
-use Magento\Quote\Model\MaskedQuoteIdToQuoteIdInterface;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 
@@ -25,16 +25,16 @@ class GuestAdyenStateDataTest extends AbstractAdyenTestCase
 {
     private GuestAdyenStateData $guestAdyenStateDataModel;
     private StateData|MockObject $stateDataHelperMock;
-    private MaskedQuoteIdToQuoteIdInterface|MockObject $maskedQuoteIdToQuoteIdMock;
+    private MaskedCartResolver|MockObject $resolver;
 
     protected function setUp(): void
     {
-        $this->maskedQuoteIdToQuoteIdMock = $this->createMock(MaskedQuoteIdToQuoteIdInterface::class);
+        $this->resolver = $this->createMock(MaskedCartResolver::class);
         $this->stateDataHelperMock = $this->createMock(StateData::class);
 
         $this->guestAdyenStateDataModel = new GuestAdyenStateData(
             $this->stateDataHelperMock,
-            $this->maskedQuoteIdToQuoteIdMock
+            $this->resolver
         );
     }
 
@@ -43,14 +43,16 @@ class GuestAdyenStateDataTest extends AbstractAdyenTestCase
         $stateData = '{"stateData":"dummyData"}';
         $cartId = 'ABC123456789';
 
-        $this->maskedQuoteIdToQuoteIdMock->method('execute')->willReturn(1);
+        $this->resolver->expects($this->once())->method('resolve')->with($cartId)
+            ->willReturn($this->createQuoteMockWithId(15));
 
         $stateDataMock = $this->createMock(\Adyen\Payment\Model\StateData::class);
         $stateDataMock->method('getEntityId')->willReturn(1);
 
-        $this->stateDataHelperMock->expects($this->once())->method('saveStateData')->willReturn($stateDataMock);
+        $this->stateDataHelperMock->expects($this->once())->method('saveStateData')
+            ->with($stateData, 15)->willReturn($stateDataMock);
 
-        $this->guestAdyenStateDataModel->save($stateData, $cartId);
+        $this->assertSame(1, $this->guestAdyenStateDataModel->save($stateData, $cartId));
     }
 
     public function testRemoveSuccessful()
@@ -58,10 +60,22 @@ class GuestAdyenStateDataTest extends AbstractAdyenTestCase
         $stateDataId = 1;
         $cartId = 'ABC123456789';
 
-        $this->maskedQuoteIdToQuoteIdMock->method('execute')->willReturn(1);
+        $this->resolver->expects($this->once())->method('resolve')->with($cartId)
+            ->willReturn($this->createQuoteMockWithId(15));
 
-        $this->stateDataHelperMock->expects($this->once())->method('removeStateData');
-        $this->guestAdyenStateDataModel->remove($stateDataId, $cartId);
+        $this->stateDataHelperMock->expects($this->once())->method('removeStateData')
+            ->with($stateDataId, 15)->willReturn(true);
+        $this->assertTrue($this->guestAdyenStateDataModel->remove($stateDataId, $cartId));
+    }
+
+    public function testRejectsRemovalBeforeChangingState(): void
+    {
+        $this->resolver->expects($this->once())->method('resolve')->with('masked')
+            ->willThrowException(new NoSuchEntityException());
+        $this->stateDataHelperMock->expects($this->never())->method('removeStateData');
+
+        $this->expectException(NoSuchEntityException::class);
+        $this->guestAdyenStateDataModel->remove(1, 'masked');
     }
 
     public function testSaveException()
@@ -71,8 +85,9 @@ class GuestAdyenStateDataTest extends AbstractAdyenTestCase
         $stateData = '{"stateData":"dummyData"}';
         $cartId = '';
 
-        $this->maskedQuoteIdToQuoteIdMock->method('execute')->willThrowException(new NoSuchEntityException());
-
+        $this->resolver->expects($this->once())->method('resolve')->with($cartId)
+            ->willThrowException(new NoSuchEntityException());
+        $this->stateDataHelperMock->expects($this->never())->method('saveStateData');
 
         $this->guestAdyenStateDataModel->save($stateData, $cartId);
     }

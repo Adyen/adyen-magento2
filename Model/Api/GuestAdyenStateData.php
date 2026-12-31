@@ -18,18 +18,18 @@ use Magento\Framework\Exception\AlreadyExistsException;
 use Magento\Framework\Exception\InputException;
 use Magento\Framework\Exception\LocalizedException;
 use Magento\Framework\Exception\NoSuchEntityException;
-use Magento\Quote\Model\MaskedQuoteIdToQuoteIdInterface;
 
 class GuestAdyenStateData implements GuestAdyenStateDataInterface
 {
     /**
      * @param StateDataHelper $stateDataHelper
-     * @param MaskedQuoteIdToQuoteIdInterface $maskedQuoteIdToQuoteId
+     * @param MaskedCartResolver $maskedCartResolver
      */
     public function __construct(
         private readonly StateDataHelper $stateDataHelper,
-        private readonly MaskedQuoteIdToQuoteIdInterface $maskedQuoteIdToQuoteId
-    ) { }
+        private readonly MaskedCartResolver $maskedCartResolver
+    ) {
+    }
 
     /**
      * @param string $stateData
@@ -41,37 +41,24 @@ class GuestAdyenStateData implements GuestAdyenStateDataInterface
      */
     public function save(string $stateData, string $cartId): int
     {
-        $quoteId = $this->getQuoteIdFromMaskedCartId($cartId);
-        $stateData = $this->stateDataHelper->saveStateData($stateData, $quoteId);
+        try {
+            $cart = $this->maskedCartResolver->resolve($cartId);
+        } catch (NoSuchEntityException) {
+            throw new InputException(__('An error occurred: missing required parameter :cartId!'));
+        }
+
+        $stateData = $this->stateDataHelper->saveStateData($stateData, (int) $cart->getId());
 
         return $stateData->getEntityId();
     }
 
     /**
-     * @throws InputException
      * @throws NoSuchEntityException
      */
     public function remove(int $stateDataId, string $cartId): bool
     {
-        $quoteId = $this->getQuoteIdFromMaskedCartId($cartId);
+        $cart = $this->maskedCartResolver->resolve($cartId);
 
-        return $this->stateDataHelper->removeStateData($stateDataId, $quoteId);
-    }
-
-    /**
-     * @param string $cartId
-     * @return int
-     * @throws InputException
-     */
-    private function getQuoteIdFromMaskedCartId(string $cartId): int
-    {
-        try {
-            $quoteId = $this->maskedQuoteIdToQuoteId->execute($cartId);
-        } catch (NoSuchEntityException $e) {
-            $errorMessage = __("An error occurred: missing required parameter :cartId!");
-            throw new InputException($errorMessage);
-        }
-
-        return $quoteId;
+        return $this->stateDataHelper->removeStateData($stateDataId, (int) $cart->getId());
     }
 }
